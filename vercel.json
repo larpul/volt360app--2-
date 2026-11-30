@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/card",
+      "destination": "/api/card-api"
+    },
+    {
+      "source": "/api/card/:path*",
+      "destination": "/api/card-api?route=:path*"
+    },
+    {
       "source": "/card/:id",
       "destination": "/card.html"
     },
