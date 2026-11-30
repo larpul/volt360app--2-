@@ -161,6 +161,10 @@
         return fetch('/api/card').then(cardResponse).then(function (data) {
             staticMode = false;
             cardData = data && data.id ? data : null;
+            if(!cardData){
+                try { cardData = JSON.parse(localStorage.getItem(LOCAL_CARD_KEY)); } catch (e) { cardData = null; }
+                if(cardData) flashStatus('Save again to enable tracking, then share your new QR.');
+            }
             populateForm();
             updateQrSection();
             return data;
@@ -359,7 +363,7 @@
 
         root.querySelector('.card_qr_hint').textContent = cardData.local
             ? 'Saved on this device. This link contains your contact details. Share a new QR after editing; scan tracking requires the server.'
-            : 'Scan to view my contact info';
+            : 'Tracked card. Keep this browser’s cookies to manage your card and view private activity.';
         var cardUrl = getCardUrl();
         qrContainer.innerHTML = '';
         try {

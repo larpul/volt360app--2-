@@ -1,0 +1,9 @@
+{
+  "name": "volt360-card-backend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Persistent card activity API alongside the prebuilt Volt360 app",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2"
+  }
+}

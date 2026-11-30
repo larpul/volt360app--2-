@@ -3,8 +3,7 @@
 ## What this app is
 
 A prebuilt static Angular/Ionic SPA (Solar360 solar-sales CRM) served as flat
-files from the repo root. There is **no source code, no `package.json`, and no
-build step** — the repo contains the compiled bundle (`main.js`, `vendor.js`,
+files from the repo root. There is **no Angular source code and no frontend build step** — the repo contains the compiled bundle (`main.js`, `vendor.js`,
 `polyfills.js`, `runtime.js`, `styles.css`, lazy-loaded chunk files, `assets/`).
 
 A small dependency-free Node.js backend (`server/uploads-server.js`) provides
@@ -261,3 +260,39 @@ with the Volt360 sidebar and sign-in form.
   `setInquiryStage`, and the leads module's `setStage`. Email alerts only fire
   when `RESEND_API_KEY` and `NOTIFICATION_EMAIL` are set; without them the in-app
   bell still works.
+
+
+## Vercel Card Activity backend
+
+`api/card-api.js` is a Node Vercel Function using `@neondatabase/serverless`
+(the root `package.json` / npm lockfile). The Vercel rewrites route `/api/card`
+and its child paths to that function before the static SPA fallback. No build
+script is needed. `DATABASE_URL` is injected by the Neon integration. Tables
+and indexes initialize transactionally with an advisory lock on the first
+request. Do not replace this with JSON files or temporary filesystem storage.
+The older Docker backend remains independent and unchanged.
+
+Card ownership is per browser, not the demo Angular sign-in: first successful
+save issues a random, HttpOnly, Secure, SameSite=Strict `__Host-` cookie; only
+its SHA-256 hash is stored in Postgres. The cookie is never included in public
+QR links or card responses. Editing, history and CSV use this cookie. Clearing
+cookies loses owner access; there is no account recovery or cross-device login
+in this implementation. Never allow a public card ID to authorize edits/history.
+
+Open `/home` (Map), then **Digital Business Card**, fill the form and choose
+**Save & Generate QR**. A locally saved card prefills the form but must be saved
+again and the new QR shared to enable tracking. Old snapshot QR links do not
+become trackable retroactively. `/analytics` displays setup guidance until this
+browser owns a saved card. Visitors can read the public card and post scan,
+share or callback events; histories are isolated by owner. Rate limits bound
+writes per network/card/minute; CSV cells neutralize spreadsheet formulas.
+Preview and production records are namespaced separately, even if they share
+a database. Only public contact fields and submitted visitor details, user
+agent and Vercel-derived approximate location are persisted, not raw IPs.
+
+This change connects card tracking only: file/photo upload hosting, bookings,
+notifications, email and Google Sheets still require their separate backend
+services/configuration. The API returns JSON errors for unsupported card routes
+rather than falsely confirming those operations. Run `npm ci` for dependencies
+and `node --check api/card-api.js` for syntax; exercise save -> public card ->
+callback -> activity -> CSV in a deployment with DATABASE_URL to verify runtime.
