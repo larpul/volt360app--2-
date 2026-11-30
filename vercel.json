@@ -1,7 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/card/:id", "destination": "/card.html" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/card/:id",
+      "destination": "/card.html"
+    },
+    {
+      "source": "/analytics",
+      "destination": "/analytics.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }

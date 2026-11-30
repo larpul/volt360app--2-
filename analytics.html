@@ -26,6 +26,9 @@ body{font-family:"Hanken Grotesk",-apple-system,BlinkMacSystemFont,"Helvetica Ne
 .filter_btn.active{background:#FF7110;color:#fff;border-color:#FF7110}
 .download_btn{padding:8px 18px;border:none;border-radius:20px;background:#1E1E1E;color:#fff;font-family:inherit;font-size:.82rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;text-decoration:none}
 .download_btn:active{opacity:.85}
+.filter_btn:disabled,.download_btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.retry_btn{margin-top:12px}
+.activity_note{font-size:.8rem;color:#6B6B6B;margin-bottom:12px}
 .sheets_btn{padding:8px 18px;border:1px solid #E0E0E0;border-radius:20px;background:#fff;color:#1E1E1E;font-family:inherit;font-size:.82rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;text-decoration:none}
 .sheets_btn svg{width:16px;height:16px}
 .sheets_btn:active{opacity:.85}
@@ -55,21 +58,21 @@ tbody tr:last-child td{border-bottom:none}
 </div>
 <div class="container">
   <div class="summary" id="summary">
-    <div class="summary_card"><strong id="sumScans">—</strong><span>Total Scans</span></div>
-    <div class="summary_card"><strong id="sumShares">—</strong><span>Total Shares</span></div>
-    <div class="summary_card"><strong id="sumContacts">—</strong><span>Contacts</span></div>
-    <div class="summary_card"><strong id="sumToday">—</strong><span>Today</span></div>
+    <div class="summary_card"><strong id="sumScans">—</strong><span>Recent Scans</span></div>
+    <div class="summary_card"><strong id="sumShares">—</strong><span>Recent Shares</span></div>
+    <div class="summary_card"><strong id="sumContacts">—</strong><span>Recent Contacts</span></div>
+    <div class="summary_card"><strong id="sumToday">—</strong><span>Today (recent)</span></div>
   </div>
   <div class="toolbar">
     <h2>Activity Log</h2>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <div class="filters">
-        <button class="filter_btn active" data-filter="all">All</button>
-        <button class="filter_btn" data-filter="scan">Scans</button>
-        <button class="filter_btn" data-filter="share">Shares</button>
-        <button class="filter_btn" data-filter="contact">Contacts</button>
+        <button class="filter_btn active" disabled data-filter="all">All</button>
+        <button class="filter_btn" disabled data-filter="scan">Scans</button>
+        <button class="filter_btn" disabled data-filter="share">Shares</button>
+        <button class="filter_btn" disabled data-filter="contact">Contacts</button>
       </div>
-      <a class="download_btn" id="downloadBtn" href="/api/card/scans/export">
+      <a class="download_btn" id="downloadBtn" aria-disabled="true" tabindex="-1">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
         Download CSV
       </a>
@@ -79,8 +82,10 @@ tbody tr:last-child td{border-bottom:none}
       </a>
     </div>
   </div>
+  <p class="activity_note">Showing the latest 50 events. Summary counts cover these events only; download CSV for the full history.</p>
   <div class="table_wrap">
-    <div class="spinner_wrap" id="loading"><div class="spinner"></div>Loading activity…</div>
+    <div class="spinner_wrap" id="loading" role="status"><div class="spinner"></div>Loading activity…</div>
+    <div class="empty" id="error" role="alert" style="display:none"><p id="errorMessage"></p><button class="filter_btn retry_btn" id="retryBtn">Try again</button></div>
     <table id="table" style="display:none">
       <thead>
         <tr>
@@ -112,9 +117,9 @@ tbody tr:last-child td{border-bottom:none}
     if(/iPad|Android(?!.*Mobile)|Silk/i.test(ua)) device='Tablet';
     else if(/iPhone|Android.*Mobile|Mobile|iPod/i.test(ua)) device='Mobile';
     if(/Windows/i.test(ua)) os='Windows';
+    else if(/iPhone|iPad|iPod/i.test(ua)) os='iOS';
     else if(/Mac OS X|Macintosh/i.test(ua)) os='macOS';
     else if(/Android/i.test(ua)) os='Android';
-    else if(/iPhone|iPad|iPod/i.test(ua)) os='iOS';
     else if(/Linux/i.test(ua)) os='Linux';
     if(/Edg\//i.test(ua)) browser='Edge';
     else if(/OPR\/|Opera/i.test(ua)) browser='Opera';
@@ -141,6 +146,7 @@ tbody tr:last-child td{border-bottom:none}
     tbody.innerHTML = '';
     if(!rows.length){
       document.getElementById('table').style.display = 'none';
+      document.getElementById('empty').textContent = currentFilter === 'all' ? 'No activity yet. Share your tracked business card to get started.' : 'No ' + currentFilter + ' activity in the latest events.';
       document.getElementById('empty').style.display = 'block';
       return;
     }
@@ -154,37 +160,78 @@ tbody tr:last-child td{border-bottom:none}
       var badge = isShare ? 'event_share' : isContact ? 'event_contact' : 'event_scan';
       var label = isShare ? 'Share' : isContact ? 'Contact' : 'Scan';
       var tr = document.createElement('tr');
-      tr.innerHTML =
-        '<td>'+fmtDate(r.at)+'</td>'+
-        '<td><span class="event_badge '+badge+'">'+label+'</span></td>'+
-        '<td>'+(r.name || '—')+'</td>'+
-        '<td>'+(r.phone || '—')+'</td>'+
-        '<td>'+(r.location || r.ip || '—')+'</td>'+
-        '<td>'+info.device+'</td>'+
-        '<td>'+info.os+'</td>'+
-        '<td>'+info.browser+'</td>'+
-        '<td>'+(r.method || '—')+'</td>';
+      [fmtDate(r.at), label, r.name || '—', r.phone || '—',
+        r.location || r.ip || '—', info.device, info.os, info.browser, r.method || '—'
+      ].forEach(function(value, index){
+        var td = document.createElement('td');
+        if(index === 1){
+          var tag = document.createElement('span');
+          tag.className = 'event_badge ' + badge;
+          tag.textContent = value;
+          td.appendChild(tag);
+        } else {
+          td.textContent = value;
+        }
+        tr.appendChild(td);
+      });
       tbody.appendChild(tr);
     });
   }
 
-  fetch('/api/card/scans').then(function(r){return r.json();}).then(function(d){
-    document.getElementById('loading').style.display = 'none';
-    if(!d.ok || !d.scans){ document.getElementById('empty').style.display='block'; return; }
-    allRows = d.scans;
-    var contactCount = allRows.filter(function(s){return s.type === 'contact';}).length;
-    document.getElementById('sumScans').textContent = (d.total - (d.shares || 0) - contactCount);
-    document.getElementById('sumShares').textContent = (d.shares || 0);
-    document.getElementById('sumContacts').textContent = contactCount;
-    var today = new Date(); today.setHours(0,0,0,0);
-    var todayISO = today.toISOString().slice(0,10);
-    document.getElementById('sumToday').textContent = allRows.filter(function(s){
-      return s.at && s.at.slice(0,10) === todayISO;
-    }).length;
-    render();
-  }).catch(function(){
-    document.getElementById('loading').innerHTML = 'Could not load activity. Please try again.';
-  });
+  function setReady(ready){
+    document.querySelectorAll('[data-filter]').forEach(function(btn){btn.disabled = !ready;});
+    var download = document.getElementById('downloadBtn');
+    download.setAttribute('aria-disabled', String(!ready));
+    if(ready){
+      download.href = '/api/card/scans/export';
+      download.removeAttribute('tabindex');
+    } else {
+      download.removeAttribute('href');
+      download.setAttribute('tabindex', '-1');
+    }
+  }
+
+  function loadActivity(){
+    setReady(false);
+    allRows = [];
+    document.getElementById('error').style.display = 'none';
+    document.getElementById('empty').style.display = 'none';
+    document.getElementById('table').style.display = 'none';
+    document.getElementById('loading').style.display = 'block';
+    ['sumScans','sumShares','sumContacts','sumToday'].forEach(function(id){
+      document.getElementById(id).textContent = '—';
+    });
+    var controller = new AbortController();
+    var timer = setTimeout(function(){controller.abort();}, 10000);
+    fetch('/api/card/scans', {signal:controller.signal, cache:'no-store'}).then(function(r){
+      if(!r.ok) throw new Error('request');
+      if(!/application\/json/i.test(r.headers.get('content-type') || '')) throw new Error('backend');
+      return r.json();
+    }).then(function(d){
+      if(!d || !d.ok || !Array.isArray(d.scans) || d.scans.some(function(row){return !row || typeof row !== 'object';})) throw new Error('response');
+      allRows = d.scans;
+      document.getElementById('sumScans').textContent = allRows.filter(function(s){return s.type !== 'share' && s.type !== 'contact';}).length;
+      document.getElementById('sumShares').textContent = allRows.filter(function(s){return s.type === 'share';}).length;
+      document.getElementById('sumContacts').textContent = allRows.filter(function(s){return s.type === 'contact';}).length;
+      var today = new Date().toDateString();
+      document.getElementById('sumToday').textContent = allRows.filter(function(s){
+        return new Date(s.at).toDateString() === today;
+      }).length;
+      render();
+      setReady(true);
+    }).catch(function(err){
+      document.getElementById('errorMessage').textContent = err.message === 'backend'
+        ? 'Activity tracking is not connected on this deployment. The card tracking backend must be connected to record and display scans, shares and contacts. Device-only QR cards do not record activity.'
+        : err.name === 'AbortError' ? 'Loading activity timed out. Please try again.'
+        : 'Could not load activity. Check your connection and try again.';
+      document.getElementById('error').style.display = 'block';
+    }).finally(function(){
+      clearTimeout(timer);
+      document.getElementById('loading').style.display = 'none';
+    });
+  }
+  document.getElementById('retryBtn').addEventListener('click', loadActivity);
+  loadActivity();
 
   // Show the "Open in Google Sheets" button if a sheet is connected.
   fetch('/api/sheets/status').then(function(r){return r.json();}).then(function(d){
@@ -195,9 +242,9 @@ tbody tr:last-child td{border-bottom:none}
     }
   }).catch(function(){});
 
-  document.querySelectorAll('.filter_btn').forEach(function(btn){
+  document.querySelectorAll('[data-filter]').forEach(function(btn){
     btn.addEventListener('click', function(){
-      document.querySelectorAll('.filter_btn').forEach(function(b){ b.classList.remove('active'); });
+      document.querySelectorAll('[data-filter]').forEach(function(b){ b.classList.remove('active'); });
       btn.classList.add('active');
       currentFilter = btn.dataset.filter;
       render();
