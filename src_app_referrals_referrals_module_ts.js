@@ -194,6 +194,15 @@ const template = `<ion-header>
         <h2 class="ref_hero">Each customer who brings a friend to solar earns {{ moneyLabel(reward) }} per confirmed install</h2>
         <p class="ref_notice" *ngIf="notice">{{ notice }}</p>
 
+        <div class="token_banner" *ngIf="incomingToken">
+            <ion-icon class="zmdi zmdi-tag"></ion-icon>
+            <div>
+                <strong>Referred by {{ incomingTokenName }}</strong>
+                <p>Referral token: {{ incomingToken }}</p>
+            </div>
+            <button class="dark_btn small" (click)="claimReferral()">Add me</button>
+        </div>
+
         <div class="progress_card">
             <div class="progress_head d-flex">
                 <h3>Referral bonuses</h3>
@@ -326,6 +335,18 @@ const template = `<ion-header>
                         <ion-icon class="zmdi zmdi-share"></ion-icon>
                         <span>Share code</span>
                     </button>
+                    <button class="mini_btn" (click)="copyLink(cust)">
+                        <ion-icon class="zmdi zmdi-link"></ion-icon>
+                        <span>Copy link</span>
+                    </button>
+                    <button class="mini_btn" (click)="shareLink(cust)">
+                        <ion-icon class="zmdi zmdi-share"></ion-icon>
+                        <span>Share link</span>
+                    </button>
+                </div>
+                <div class="ref_token_box">
+                    <span class="ref_token_label">Referral link</span>
+                    <code class="ref_token_url" (click)="copyLink(cust)">{{ referralLink(cust) }}</code>
                 </div>
 
                 <div class="ref_row d-flex" *ngFor="let row of cust.referrals">
@@ -625,6 +646,57 @@ const styles = `.ref_content {
   font-size: 0.8rem;
   color: #9a9a9a;
 }
+.token_banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff5ed;
+  border: 1px solid #ffd9bd;
+}
+.token_banner > div {
+  flex: 1;
+}
+.token_banner ion-icon {
+  color: #ff6a00;
+  font-size: 1.3rem;
+}
+.token_banner strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #1a1a1a;
+}
+.token_banner p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #9a6a3a;
+  font-family: monospace;
+}
+.ref_token_box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f5f5f5;
+}
+.ref_token_label {
+  font-size: 0.72rem;
+  color: #9a9a9a;
+  white-space: nowrap;
+}
+.ref_token_url {
+  flex: 1;
+  font-size: 0.75rem;
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .list_head {
   align-items: center;
   margin-top: 24px;
@@ -755,6 +827,11 @@ const styles = `.ref_content {
 }
 .cust_actions {
   margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mini_btn {
+  margin-right: 0;
 }
 .mini_btn {
   display: inline-flex;
@@ -930,6 +1007,13 @@ ion-toolbar ion-title {
   font-weight: 600;
   cursor: pointer;
 }
+.dark_btn.small {
+  width: auto;
+  margin-top: 0;
+  padding: 8px 16px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
 .ghost_btn {
   display: block;
   width: 100%;
@@ -1035,10 +1119,45 @@ let ReferralsPage = class ReferralsPage {
         this.cardBookings = 0;
         this.cardTotal = 0;
         this.cardLoading = true;
+        this.incomingToken = '';
+        this.incomingTokenName = '';
     }
     ngOnInit() {
         this.customers = loadCustomers();
         this.loadCardStats();
+        this.detectToken();
+    }
+    detectToken() {
+        var self = this;
+        function check() {
+            var params = new URLSearchParams(window.location.search);
+            var ref = params.get('ref');
+            if (ref && ref !== self.incomingToken) {
+                self.incomingToken = ref;
+                var match = self.customers.filter(function (c) { return c.code === ref; })[0];
+                self.incomingTokenName = match ? match.name : '';
+            }
+        }
+        check();
+        setTimeout(check, 300);
+        setTimeout(check, 1000);
+    }
+    referralLink(cust) {
+        return window.location.origin + '/?ref=' + cust.code;
+    }
+    copyLink(cust) {
+        this.writeClipboard(this.referralLink(cust), cust.name + '\u2019s referral link copied.');
+    }
+    shareLink(cust) {
+        var msg = 'Go solar with Solar360! Use ' + cust.name + '\u2019s referral link: ' + this.referralLink(cust);
+        this.openShare('Share ' + cust.name + '\u2019s link', msg);
+    }
+    claimReferral() {
+        if (!this.incomingToken) { return; }
+        this.openAdd();
+        this.newCustomerId = 'new';
+        this.newCustomerName = '';
+        this.notice = 'Adding referral for token: ' + this.incomingToken;
     }
     loadCardStats() {
         fetch('/api/card/scans').then(function (r) { return r.json(); }).then(function (data) {
