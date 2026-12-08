@@ -193,6 +193,10 @@ const template = `<ion-header>
                         <ion-icon slot="start" class="zmdi zmdi-map"></ion-icon>
                         Show me on the map
                     </ion-button>
+                    <ion-button size="small" color="primary" *ngIf="row.roof" (click)="openAnalysis(row)">
+                        <ion-icon slot="start" class="zmdi zmdi-sun"></ion-icon>
+                        Solar potential
+                    </ion-button>
                 </div>
             </div>
         </div>
@@ -224,11 +228,97 @@ const template = `<ion-header>
                         <ion-icon slot="start" class="zmdi zmdi-map"></ion-icon>
                         Show on map
                     </ion-button>
+                    <ion-button size="small" color="primary" *ngIf="b.roof" (click)="openAreaAnalysis(b)">
+                        <ion-icon slot="start" class="zmdi zmdi-sun"></ion-icon>
+                        Solar potential
+                    </ion-button>
                 </div>
             </div>
         </div>
     </div>
 </ion-content>
+
+<div class="sheet_backdrop" *ngIf="analysisOpen" (click)="closeAnalysis()"></div>
+<div class="analysis_sheet" *ngIf="analysisOpen">
+    <div class="analysis_handle"></div>
+    <div class="analysis_head d-flex">
+        <div class="text_box">
+            <h3>{{ analysisHouse?.name }}</h3>
+            <p>{{ analysisHouse?.address }}</p>
+        </div>
+        <ion-icon class="analysis_close zmdi zmdi-close" (click)="closeAnalysis()"></ion-icon>
+    </div>
+    <div class="analysis_solar_badge" [class.installed]="analysis?.hasSolar === true" [class.none]="analysis?.hasSolar === false">
+        <ion-icon class="zmdi" [class.zmdi-check-circle]="analysis?.hasSolar === true" [class.zmdi-close-circle]="analysis?.hasSolar === false" [class.zmdi-help]="analysis?.hasSolar !== true && analysis?.hasSolar !== false"></ion-icon>
+        {{ analysis?.hasSolar === true ? 'Solar already installed on this roof' : (analysis?.hasSolar === false ? 'No solar installed yet' : 'Solar status unclear') }}
+    </div>
+    <div class="analysis_body" *ngIf="analysis">
+        <div class="summary_grid">
+            <div class="summary_cell">
+                <span class="summary_value">{{ analysis.systemKw }}</span>
+                <span class="summary_label">kW system size</span>
+            </div>
+            <div class="summary_cell">
+                <span class="summary_value">{{ analysis.annualEnergy | number }}</span>
+                <span class="summary_label">kWh / year</span>
+            </div>
+            <div class="summary_cell highlight">
+                <span class="summary_value">{{ analysis.payback }}</span>
+                <span class="summary_label">yr payback</span>
+            </div>
+        </div>
+        <div class="analysis_section">
+            <h4>Roof solar potential</h4>
+            <div class="metric_row">
+                <span>Available roof area</span>
+                <strong>{{ analysis.roofAreaM2 }} m²</strong>
+            </div>
+            <div class="metric_row">
+                <span>Recommended panels</span>
+                <strong>{{ analysis.maxPanels }} panels</strong>
+            </div>
+            <div class="metric_row">
+                <span>Sun hours per year</span>
+                <strong>{{ analysis.sunHours }} hrs</strong>
+            </div>
+        </div>
+        <div class="analysis_section">
+            <h4>Cost & savings</h4>
+            <div class="metric_row">
+                <span>Estimated system cost</span>
+                <strong>{{ analysis.systemCost | currency:'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div class="metric_row">
+                <span>Federal tax credit (30%)</span>
+                <strong class="credit">{{ analysis.taxCredit | currency:'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div class="metric_row total">
+                <span>Net cost after incentives</span>
+                <strong>{{ analysis.netCost | currency:'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div class="metric_row">
+                <span>Annual electricity savings</span>
+                <strong>{{ analysis.annualSavings | currency:'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+            <div class="metric_row total">
+                <span>20-year net savings</span>
+                <strong class="savings">{{ analysis.netSavings | currency:'USD':'symbol':'1.0-0' }}</strong>
+            </div>
+        </div>
+        <div class="analysis_section">
+            <h4>Environmental impact</h4>
+            <div class="metric_row">
+                <span>CO₂ offset per year</span>
+                <strong>{{ analysis.carbonOffset }} metric tons</strong>
+            </div>
+            <div class="metric_row">
+                <span>Equivalent to planting</span>
+                <strong>{{ analysis.treesEquiv }} trees</strong>
+            </div>
+        </div>
+    </div>
+    <p class="analysis_disclaimer">Estimates based on Google Solar API roof data, $0.15/kWh electricity rate, $3.50/W system cost, and a 30% federal solar tax credit. Actual savings vary by location and installer.</p>
+</div>
 
 <div class="sheet_backdrop" *ngIf="mapOpen" (click)="closeMap()"></div>
 <div class="map_sheet" *ngIf="mapOpen">
@@ -590,6 +680,147 @@ const styles = `.scan_wrap {
   margin: 8px 0 0 0;
   color: var(--text-light2);
   font-size: 0.75rem;
+}
+.analysis_sheet {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-width: 520px;
+  margin: 0 auto;
+  background: var(--bg-white);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -4px 24px rgba(0,0,0,0.15);
+  z-index: 1002;
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 8px 20px 20px;
+}
+.analysis_handle {
+  width: 40px;
+  height: 4px;
+  background: var(--border-line-color);
+  border-radius: 2px;
+  margin: 0 auto 12px;
+}
+.analysis_head {
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.analysis_head h3 {
+  margin: 0;
+  color: var(--text-dark);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.analysis_head .text_box p {
+  margin: 2px 0 0 0;
+  color: var(--text-light2);
+  font-size: 0.78rem;
+}
+.analysis_close {
+  font-size: 1.4rem;
+  color: var(--text-light2);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.analysis_solar_badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.analysis_solar_badge ion-icon {
+  font-size: 1.1rem;
+}
+.analysis_solar_badge.installed {
+  background: rgba(76, 175, 80, 0.12);
+  color: #2e7d32;
+}
+.analysis_solar_badge.none {
+  background: rgba(255, 152, 0, 0.12);
+  color: #e65100;
+}
+.analysis_body {
+  padding-bottom: 4px;
+}
+.summary_grid {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.summary_cell {
+  flex: 1;
+  text-align: center;
+  padding: 12px 6px;
+  border: 1px solid var(--border-line-color);
+  border-radius: 12px;
+  background: var(--bg-white);
+}
+.summary_cell.highlight {
+  border-color: var(--primary);
+  background: rgba(255, 113, 16, 0.06);
+}
+.summary_value {
+  display: block;
+  color: var(--text-dark);
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.summary_label {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-light2);
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+.analysis_section {
+  margin-bottom: 14px;
+}
+.analysis_section h4 {
+  margin: 0 0 8px 0;
+  color: var(--text-dark);
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-line-color);
+  padding-bottom: 4px;
+}
+.metric_row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 0;
+  color: var(--text-light2);
+  font-size: 0.8rem;
+}
+.metric_row strong {
+  color: var(--text-dark);
+  font-weight: 600;
+}
+.metric_row.total {
+  border-top: 1px solid var(--border-line-color);
+  margin-top: 4px;
+  padding-top: 7px;
+  font-size: 0.85rem;
+}
+.metric_row strong.credit {
+  color: #2e7d32;
+}
+.metric_row strong.savings {
+  color: var(--primary);
+}
+.analysis_disclaimer {
+  margin: 14px 0 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-line-color);
+  color: var(--text-light2);
+  font-size: 0.68rem;
+  line-height: 1.4;
 }`;
 
 // The map's radius around the tapped house, the way Project Sunroof frames a neighbourhood.
@@ -625,6 +856,9 @@ let SolarScanPage = class SolarScanPage {
         this.areaScanning = false;
         this.searchError = '';
         this.areaResults = [];
+        this.analysisOpen = false;
+        this.analysisHouse = null;
+        this.analysis = null;
     }
     ngOnInit() {
         const store = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__;
@@ -834,6 +1068,74 @@ let SolarScanPage = class SolarScanPage {
                 this.drawNeighbourhood(0);
             }
         });
+    }
+    // --- Project Sunroof-style analysis sheet --------------------------------
+    // Computes system size, energy production, cost breakdown, savings, payback
+    // period, and carbon offset from Google Solar API roof data — the same numbers
+    // Project Sunroof shows for a searched address.
+    openAnalysis(row) {
+        if (!row || !row.roof) { return; }
+        this.analysisHouse = { name: row.name, address: row.address };
+        this.analysis = this.computeAnalysis(row.roof, row.verdict);
+        this.analysisOpen = true;
+    }
+    openAreaAnalysis(b) {
+        if (!b || !b.roof) { return; }
+        this.analysisHouse = { name: b.label, address: b.lat.toFixed(5) + ', ' + b.lng.toFixed(5) };
+        this.analysis = this.computeAnalysis(b.roof, b.hasSolar === true ? HAS_SOLAR : (b.hasSolar === false ? NO_SOLAR : UNKNOWN));
+        this.analysisOpen = true;
+    }
+    closeAnalysis() {
+        this.analysisOpen = false;
+        this.analysisHouse = null;
+        this.analysis = null;
+    }
+    computeAnalysis(roof, verdict) {
+        if (!roof || !roof.available) { return null; }
+        const systemKw = roof.capacityKw || 0;
+        const maxPanels = roof.maxPanels || 0;
+        const sunHours = roof.sunshineHours || 0;
+        // Annual energy production: system size (kW) × sun hours (kWh/kW/yr) × performance ratio (0.85)
+        const PERF_RATIO = 0.85;
+        const annualEnergy = Math.round(systemKw * sunHours * PERF_RATIO);
+        // System cost: $3.50/W average installed cost ($3,500/kW)
+        const COST_PER_KW = 3500;
+        const systemCost = Math.round(systemKw * COST_PER_KW);
+        // Federal solar investment tax credit: 30%
+        const taxCredit = Math.round(systemCost * 0.30);
+        const netCost = systemCost - taxCredit;
+        // Annual savings: electricity rate $0.15/kWh (US average)
+        const ELEC_RATE = 0.15;
+        const annualSavings = Math.round(annualEnergy * ELEC_RATE);
+        // 20-year savings with 3% annual electricity rate increase
+        let twentyYearSavings = 0;
+        for (let y = 0; y < 20; y++) {
+            twentyYearSavings += annualSavings * Math.pow(1.03, y);
+        }
+        twentyYearSavings = Math.round(twentyYearSavings);
+        const netSavings = twentyYearSavings - netCost;
+        // Payback period
+        const payback = annualSavings > 0 ? (netCost / annualSavings).toFixed(1) : '\u2014';
+        // Carbon offset: 0.000709 metric tons CO2 per kWh (EPA average)
+        const carbonOffset = (annualEnergy * 0.000709).toFixed(1);
+        // Trees equivalent: 1 metric ton CO2 ≈ 46 trees (EPA)
+        const treesEquiv = Math.round(parseFloat(carbonOffset) * 46);
+        return {
+            systemKw: systemKw,
+            maxPanels: maxPanels,
+            roofAreaM2: roof.roofAreaM2 || 0,
+            sunHours: sunHours,
+            annualEnergy: annualEnergy,
+            systemCost: systemCost,
+            taxCredit: taxCredit,
+            netCost: netCost,
+            annualSavings: annualSavings,
+            netSavings: netSavings,
+            payback: payback,
+            carbonOffset: carbonOffset,
+            treesEquiv: treesEquiv,
+            hasSolar: verdict === HAS_SOLAR ? true : (verdict === NO_SOLAR ? false : null)
+        };
     }
     // --- neighbourhood map ---------------------------------------------------
     // Instead of booking a site visit, the house is shown on a satellite map inside a

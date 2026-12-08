@@ -298,6 +298,29 @@ their detection verdict, roof stats, and a "Show on map" button that opens the
 existing satellite neighbourhood map centred on the building. Area scan results
 also appear as orange (solar) or grey markers on that map.
 
+### Project Sunroof-style solar potential analysis
+
+Each scanned house (both map houses and area-scan results) has a **Solar
+potential** button that opens an analysis sheet modelled on Google's Project
+Sunroof. The `computeAnalysis()` method in the component derives the full
+breakdown from the Google Solar API roof data already returned by the scan:
+
+- **System size** (kW) and recommended panel count from `capacityKw` / `maxPanels`
+- **Annual energy production** = systemKw × sunHours × 0.85 performance ratio
+- **System cost** at $3,500/kW installed average
+- **Federal tax credit** (30% of system cost)
+- **Net cost** after the tax credit
+- **Annual electricity savings** at $0.15/kWh
+- **20-year net savings** with 3% annual electricity rate escalation
+- **Payback period** = net cost ÷ annual savings
+- **CO₂ offset** at 0.000709 metric tons per kWh, plus a trees-planted equivalent
+
+The sheet opens via `openAnalysis(row)` for map houses and
+`openAreaAnalysis(building)` for area-scan results; both call `computeAnalysis`
+with the roof data and verdict, and close via `closeAnalysis()`. The sheet CSS
+uses `.analysis_sheet` / `.summary_grid` / `.analysis_section` / `.metric_row`
+classes scoped to the solar scan module.
+
 ## Vercel Card Activity backend
 
 `api/card-api.js` is a Node Vercel Function using `@neondatabase/serverless`
