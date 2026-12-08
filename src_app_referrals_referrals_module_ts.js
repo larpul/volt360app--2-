@@ -268,7 +268,7 @@ const template = `<ion-header>
         </div>
 
         <div class="list_head d-flex">
-            <h3>My customers</h3>
+            <h3>Pending referrals</h3>
         </div>
 
         <div class="search_box">
