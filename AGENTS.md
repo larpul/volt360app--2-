@@ -285,6 +285,19 @@ the **primary** `hasSolar` signal. The Gemini AI satellite-image check
 unavailable. The scan page shows "Detected by Google roof data" or "Confirmed by
 Google roof data" next to each result.
 
+### Address search + area scan
+
+The scan page has a **search bar** where the user enters an address and picks a
+radius (1/4, 1/2, or 1 mile). Searching geocodes the address server-side
+(`/api/solar/geocode`), then scans every unique building in that radius with
+Google's roof data (`/api/solar/scan-area`). The backend `scanArea()` function
+generates a ~25-point grid within the radius, calls `solarRoofData` for each
+point (concurrency 5), and deduplicates by building centre coordinates (rounded
+to ~1m). Results are sorted with solar houses first and shown as a list with
+their detection verdict, roof stats, and a "Show on map" button that opens the
+existing satellite neighbourhood map centred on the building. Area scan results
+also appear as orange (solar) or grey markers on that map.
+
 ## Vercel Card Activity backend
 
 `api/card-api.js` is a Node Vercel Function using `@neondatabase/serverless`

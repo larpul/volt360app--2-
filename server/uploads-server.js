@@ -151,6 +151,7 @@ async function solarRoofData(lat, lng) {
     }
     return {
         available: true,
+        center: result.body.center || null,
         imageryQuality: result.body.imageryQuality || null,
         roofAreaM2: roof && roof.areaMeters2 ? Math.round(roof.areaMeters2) : null,
         maxPanels: panels,
@@ -165,6 +166,76 @@ async function solarRoofData(lat, lng) {
             captureDate: captureDate
         } : null
     };
+}
+
+// Scan a neighbourhood: generate a grid of probe points within a radius around a
+// centre, ask Google's Solar API for the closest building at each point, then
+// deduplicate by building centre so each unique roof appears once. Returns a
+// list of buildings with their detected-arrays verdict from Google's roof data.
+async function scanArea(lat, lng, radiusMeters) {
+    // Generate a grid of points covering the circle. Spacing is ~100m so each
+    // probe finds a different building; buildingInsights:findClosest returns the
+    // nearest roof, so a coarse grid still finds plenty of unique buildings.
+    const latDeg = radiusMeters / 111000;
+    const lngDeg = radiusMeters / (111000 * Math.cos(lat * Math.PI / 180));
+    const points = [];
+    for (let i = -1; i <= 1; i += 1 / 2) {
+        for (let j = -1; j <= 1; j += 1 / 2) {
+            const dLat = i * latDeg;
+            const dLng = j * lngDeg;
+            // Keep only points inside the circle.
+            const dist = Math.sqrt(dLat * dLat + dLng * dLng);
+            if (dist <= 1) {
+                points.push({ lat: lat + dLat, lng: lng + dLng });
+            }
+        }
+    }
+    // Fetch roof data for each probe point with limited concurrency.
+    const concurrency = 5;
+    const rawResults = [];
+    for (let i = 0; i < points.length; i += concurrency) {
+        const batch = points.slice(i, i + concurrency);
+        const batchResults = await Promise.all(batch.map(p => solarRoofData(p.lat, p.lng)));
+        rawResults.push(...batchResults);
+    }
+    // Deduplicate by building centre (rounded to ~1m).
+    const seen = new Set();
+    const buildings = [];
+    for (const r of rawResults) {
+        if (!r.available || !r.center) { continue; }
+        const key = r.center.latitude.toFixed(5) + ',' + r.center.longitude.toFixed(5);
+        if (seen.has(key)) { continue; }
+        seen.add(key);
+        const detected = r.detectedArrays;
+        let hasSolar = null;
+        let summary = '';
+        if (detected && detected.status === 'DETECTION_STATUS_ARRAYS_DETECTED') {
+            hasSolar = true;
+            summary = 'Google roof data detected ' + (detected.arrayCount || 1)
+                + ' existing solar array' + (detected.arrayCount > 1 ? 's' : '') + ' on this roof.';
+        } else if (detected && detected.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED') {
+            hasSolar = false;
+            summary = 'Google roof data confirms no solar panels are installed on this roof.';
+        } else {
+            hasSolar = null;
+            summary = 'Google has not analysed this roof for existing solar arrays yet.';
+        }
+        buildings.push({
+            lat: r.center.latitude,
+            lng: r.center.longitude,
+            hasSolar: hasSolar,
+            summary: summary,
+            roof: {
+                available: true,
+                roofAreaM2: r.roofAreaM2,
+                maxPanels: r.maxPanels,
+                sunshineHours: r.sunshineHours,
+                capacityKw: r.capacityKw,
+                detectedArrays: r.detectedArrays
+            }
+        });
+    }
+    return buildings;
 }
 
 // A top-down satellite tile of the roof, so the AI can actually look at the roof.
@@ -683,6 +754,50 @@ const server = http.createServer((req, res) => {
         }
         roofScan(lat, lng)
             .then(payload => sendJson(res, 200, payload))
+            .catch(error => sendJson(res, 500, { ok: false, code: 'scan_failed', message: String((error && error.message) || error) }));
+        return;
+    }
+    // Geocode an address so the scan page can search by location.
+    if (req.method === 'GET' && url.pathname === '/api/solar/geocode') {
+        const address = (url.searchParams.get('address') || '').trim();
+        if (!address) {
+            sendJson(res, 400, { ok: false, message: 'An address is required.' });
+            return;
+        }
+        if (!SOLAR_API_KEY) {
+            sendJson(res, 200, { ok: false, message: 'Google Maps key is not set.' });
+            return;
+        }
+        const geoUrl = 'https://maps.googleapis.com/maps/api/geocode/json?address='
+            + encodeURIComponent(address) + '&key=' + encodeURIComponent(SOLAR_API_KEY);
+        googleJson(geoUrl, 15000)
+            .then(result => {
+                if (!result.ok || !result.body || result.body.status !== 'OK') {
+                    sendJson(res, 200, { ok: false, message: 'Could not find that address.' });
+                    return;
+                }
+                const loc = result.body.results[0].geometry.location;
+                sendJson(res, 200, { ok: true, lat: loc.lat, lng: loc.lng, formatted: result.body.results[0].formatted_address || '' });
+            })
+            .catch(() => sendJson(res, 200, { ok: false, message: 'Could not reach the geocode service.' }));
+        return;
+    }
+    // Area scan: find all unique buildings around a centre and check each for solar.
+    if (req.method === 'GET' && url.pathname === '/api/solar/scan-area') {
+        const lat = Number(url.searchParams.get('lat'));
+        const lng = Number(url.searchParams.get('lng'));
+        if (!isFinite(lat) || !isFinite(lng)) {
+            sendJson(res, 400, { ok: false, code: 'bad_request', message: 'lat and lng are required.' });
+            return;
+        }
+        // Radius in meters, clamped to 200–1600 (about 1/8 mile to 1 mile).
+        const radius = Math.min(Math.max(Math.round(Number(url.searchParams.get('radius')) || 400), 200), 1600);
+        if (!SOLAR_API_KEY) {
+            sendJson(res, 200, { ok: false, code: 'not_configured', message: 'Google Solar API key is not set.' });
+            return;
+        }
+        scanArea(lat, lng, radius)
+            .then(buildings => sendJson(res, 200, { ok: true, center: { lat, lng }, radius: radius, buildings: buildings }))
             .catch(error => sendJson(res, 500, { ok: false, code: 'scan_failed', message: String((error && error.message) || error) }));
         return;
     }

@@ -102,6 +102,8 @@ __webpack_require__.r(__webpack_exports__);
 
 const SCAN_URL = '/api/solar/scan';
 const STATUS_URL = '/api/solar/status';
+const GEOCODE_URL = '/api/solar/geocode';
+const AREA_SCAN_URL = '/api/solar/scan-area';
 
 // The scan answers one question per house: is there already solar on that roof?
 // The houses that come back empty are the ones worth calling on.
@@ -123,10 +125,30 @@ const template = `<ion-header>
         <div class="scan_hero animate__animated animate__fadeInUp">
             <h2>Houses with solar</h2>
             <p class="hero_text">Every prospect on the map is checked against Google's roof data, which detects existing solar arrays directly from the roof imagery. Houses Google hasn't analysed yet fall back to an AI look at the satellite image. The houses that already have panels are the ones flagged here.</p>
+            <div class="search_bar">
+                <input class="search_input" type="text" placeholder="Search an address to scan nearby houses" [(ngModel)]="searchAddress" (keyup.enter)="searchArea()"/>
+                <ion-button class="search_btn" [disabled]="areaScanning" (click)="searchArea()">
+                    <ion-icon slot="start" class="zmdi zmdi-search"></ion-icon>
+                    <span *ngIf="!areaScanning">Search</span>
+                    <span *ngIf="areaScanning">Scanning</span>
+                </ion-button>
+            </div>
+            <div class="search_radius" *ngIf="!areaScanning">
+                <span class="radius_pill" [class.active]="searchRadiusMiles === 0.25" (click)="setSearchRadius(0.25)">1/4 mile</span>
+                <span class="radius_pill" [class.active]="searchRadiusMiles === 0.5" (click)="setSearchRadius(0.5)">1/2 mile</span>
+                <span class="radius_pill" [class.active]="searchRadiusMiles === 1" (click)="setSearchRadius(1)">1 mile</span>
+            </div>
+            <div class="scan_progress" *ngIf="areaScanning">
+                <div class="progress_track">
+                    <div class="progress_fill" [style.width.%]="100"></div>
+                </div>
+                <span class="progress_label">Scanning houses near {{ searchedAddress }}</span>
+            </div>
+            <p class="scan_error" *ngIf="searchError">{{ searchError }}</p>
             <div class="hero_actions">
-                <ion-button class="scan_btn" [disabled]="scanning" (click)="runScan()">
+                <ion-button class="scan_btn" [disabled]="scanning || areaScanning" (click)="runScan()">
                     <ion-icon slot="start" class="zmdi zmdi-sun"></ion-icon>
-                    <span *ngIf="!scanning">Scan houses</span>
+                    <span *ngIf="!scanning">Scan map houses</span>
                     <span *ngIf="scanning">Scanning</span>
                 </ion-button>
                 <strong class="hero_count" *ngIf="scannedCount()">{{ hasSolarCount() }} of {{ scannedCount() }} have solar</strong>
@@ -174,6 +196,37 @@ const template = `<ion-header>
                 </div>
             </div>
         </div>
+
+        <div class="area_results" *ngIf="areaResults.length">
+            <div class="area_head d-flex">
+                <h3>Houses near {{ searchedAddress }}</h3>
+                <strong class="end">{{ areaResults.length }} found</strong>
+            </div>
+            <p class="area_summary">{{ areaHasSolar() }} of {{ areaResults.length }} have solar</p>
+            <div class="house_row" *ngFor="let b of areaResults" [class.has_solar]="b.hasSolar === true">
+                <div class="house_top d-flex">
+                    <div class="text_box">
+                        <h4>{{ b.label }}</h4>
+                        <p>{{ b.lat.toFixed(5) }}, {{ b.lng.toFixed(5) }}</p>
+                    </div>
+                    <span class="verdict" [ngClass]="b.hasSolar === true ? 'installed' : (b.hasSolar === false ? 'none' : '')">{{ b.hasSolar === true ? 'Has solar' : (b.hasSolar === false ? 'No solar' : 'Unclear') }}</span>
+                </div>
+                <p class="ai_line" *ngIf="b.summary">{{ b.summary }}</p>
+                <p class="detect_source" *ngIf="b.roof && b.roof.detectedArrays && b.roof.detectedArrays.status === 'DETECTION_STATUS_ARRAYS_DETECTED'">Detected by Google roof data</p>
+                <p class="detect_source" *ngIf="b.roof && b.roof.detectedArrays && b.roof.detectedArrays.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED'">Confirmed by Google roof data</p>
+                <div class="roof_row" *ngIf="b.roof">
+                    <span class="roof_chip" *ngIf="b.roof.roofAreaM2">{{ b.roof.roofAreaM2 }} m2 roof</span>
+                    <span class="roof_chip" *ngIf="b.roof.maxPanels">up to {{ b.roof.maxPanels }} panels</span>
+                    <span class="roof_chip" *ngIf="b.roof.capacityKw">{{ b.roof.capacityKw }} kW potential</span>
+                </div>
+                <div class="map_block">
+                    <ion-button size="small" fill="outline" color="primary" (click)="showAreaOnMap(b)">
+                        <ion-icon slot="start" class="zmdi zmdi-map"></ion-icon>
+                        Show on map
+                    </ion-button>
+                </div>
+            </div>
+        </div>
     </div>
 </ion-content>
 
@@ -214,6 +267,74 @@ const styles = `.scan_wrap {
   margin: 0 0 6px 0;
   color: var(--text-dark);
   font-size: 1.05rem;
+  font-weight: 600;
+}
+.search_bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px 0;
+}
+.search_input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border-line-color);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: var(--text-dark);
+  outline: none;
+  background: var(--bg-white);
+}
+.search_input:focus {
+  border-color: var(--primary);
+}
+.search_btn {
+  --background: var(--primary);
+  --border-radius: 10px;
+  margin: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.search_radius {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.radius_pill {
+  padding: 4px 12px;
+  border: 1px solid var(--border-line-color);
+  border-radius: 20px;
+  color: var(--text-light2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.radius_pill.active {
+  border-color: var(--primary);
+  background: rgba(255, 113, 16, 0.12);
+  color: var(--primary);
+}
+.area_results {
+  background: var(--bg-white);
+  border: 1px solid var(--border-line-color);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.area_head h3 {
+  margin: 0;
+  color: var(--text-dark);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.area_head .end {
+  color: var(--primary);
+  font-size: 0.85rem;
+}
+.area_summary {
+  margin: 4px 0 8px 0;
+  color: var(--text-dark);
+  font-size: 0.82rem;
   font-weight: 600;
 }
 .hero_text {
@@ -498,6 +619,12 @@ let SolarScanPage = class SolarScanPage {
         this.nbMap = null;
         this.radiusCircle = null;
         this.nbMarkers = [];
+        this.searchAddress = '';
+        this.searchedAddress = '';
+        this.searchRadiusMiles = 0.25;
+        this.areaScanning = false;
+        this.searchError = '';
+        this.areaResults = [];
     }
     ngOnInit() {
         const store = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__;
@@ -644,6 +771,69 @@ let SolarScanPage = class SolarScanPage {
             }
         });
         store.InquiryStore.publish(this.data.inquiries, this.data.notes);
+    }
+    // --- area search: scan houses around a searched address ------------------
+    setSearchRadius(miles) {
+        this.searchRadiusMiles = miles;
+    }
+    areaHasSolar() {
+        return this.areaResults.filter(b => b.hasSolar === true).length;
+    }
+    searchArea() {
+        if (this.areaScanning || !this.searchAddress || !this.searchAddress.trim()) {
+            return;
+        }
+        this.areaScanning = true;
+        this.searchError = '';
+        this.areaResults = [];
+        const address = this.searchAddress.trim();
+        const radiusMeters = Math.round(this.searchRadiusMiles * MILES_TO_METERS);
+        fetch(GEOCODE_URL + '?address=' + encodeURIComponent(address))
+            .then(response => response.json())
+            .then(geo => {
+                if (!geo || !geo.ok) {
+                    this.areaScanning = false;
+                    this.searchError = (geo && geo.message) || 'Could not find that address.';
+                    return;
+                }
+                this.searchedAddress = geo.formatted || address;
+                return fetch(AREA_SCAN_URL + '?lat=' + geo.lat + '&lng=' + geo.lng + '&radius=' + radiusMeters)
+                    .then(response => response.json())
+                    .then(result => {
+                        this.areaScanning = false;
+                        if (!result || !result.ok) {
+                            this.searchError = (result && result.message) || 'The area scan is not available.';
+                            return;
+                        }
+                        const buildings = result.buildings || [];
+                        // Sort: houses with solar first.
+                        buildings.sort((a, b) => {
+                            if (a.hasSolar === true && b.hasSolar !== true) { return -1; }
+                            if (b.hasSolar === true && a.hasSolar !== true) { return 1; }
+                            return 0;
+                        });
+                        this.areaResults = buildings.map((b, i) => {
+                            b.label = 'House ' + (i + 1);
+                            return b;
+                        });
+                    });
+            })
+            .catch(() => {
+                this.areaScanning = false;
+                this.searchError = 'Could not reach the scan service.';
+            });
+    }
+    showAreaOnMap(b) {
+        this.mapName = b.label || 'House';
+        this.mapAddress = b.lat.toFixed(5) + ', ' + b.lng.toFixed(5);
+        this.mapCenter = { lat: Number(b.lat), lng: Number(b.lng) };
+        this.mapNote = '';
+        this.mapOpen = true;
+        this.loadMaps().then(ready => {
+            if (ready && this.mapOpen) {
+                this.drawNeighbourhood(0);
+            }
+        });
     }
     // --- neighbourhood map ---------------------------------------------------
     // Instead of booking a site visit, the house is shown on a satellite map inside a
@@ -819,6 +1009,30 @@ let SolarScanPage = class SolarScanPage {
                     strokeWeight: inside ? 2 : 1
                 },
                 zIndex: inside ? 2 : 1
+            }));
+        });
+        // Area scan results appear as orange (solar) or grey (no solar) markers.
+        this.areaResults.forEach(b => {
+            const lat = Number(b.lat);
+            const lng = Number(b.lng);
+            if (!lat || !lng) { return; }
+            let colour = '#9aa0a6';
+            if (b.hasSolar === true) {
+                colour = '#FF7110';
+            }
+            this.nbMarkers.push(new window.google.maps.Marker({
+                map: this.nbMap,
+                position: { lat: lat, lng: lng },
+                title: b.label + (b.hasSolar === true ? ' - solar installed' : ''),
+                icon: {
+                    path: window.google.maps.SymbolPath.CIRCLE,
+                    scale: b.hasSolar === true ? 7 : 5,
+                    fillColor: colour,
+                    fillOpacity: 1,
+                    strokeColor: '#ffffff',
+                    strokeWeight: 2
+                },
+                zIndex: 3
             }));
         });
         this.mapStats = stats;
