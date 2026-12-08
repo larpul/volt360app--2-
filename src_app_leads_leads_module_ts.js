@@ -136,6 +136,13 @@ const LEAD_KEY = 'solar360_leads';
 // adds up to the doors knocked that week. An appointment or a sale counts as converted.
 const CONVERTED_STATUSES = ['Appt set', 'Sat (sale)'];
 const WEEK_DAYS = 7;
+// Potential concerns: the same four tags the map's pin sheet and filter panel offer.
+const CONCERNS = [
+    { name: 'Old Roof', icon: 'zmdi-home', swatch: '#ef6b6b' },
+    { name: 'HOA', icon: 'zmdi-balance', swatch: '#5b9bd5' },
+    { name: 'Tree Shading', icon: 'zmdi-nature', swatch: '#7ec850' },
+    { name: 'Credit Fail', icon: 'zmdi-card', swatch: '#9b7fd4' }
+];
 
 // Door-knock session: one tap per attempted door, then how it went. A knock counts the attempt,
 // a contact counts an actual conversation, and a lead / appointment is counted off the outcome -
@@ -353,6 +360,12 @@ const template = `<ion-header>
             <div class="activity_total d-flex" *ngIf="activity.knocks">
                 <span>Status summary</span>
                 <strong>{{ activity.knocks }} knocks</strong>
+            </div>
+            <h4 class="activity_subhead">Potential concerns</h4>
+            <div class="activity_row d-flex" *ngFor="let row of activity.concernRows">
+                <ion-icon class="zmdi activity_concern_icon" [ngClass]="row.icon" [style.color]="row.swatch"></ion-icon>
+                <span class="activity_name">{{ row.name }}</span>
+                <span class="activity_count">{{ row.count }}</span>
             </div>
         </div>
 
@@ -1046,6 +1059,17 @@ ion-header ion-toolbar ion-title {
   font-size: 0.9rem !important;
   font-weight: 700;
 }
+.activity_subhead {
+  margin: 12px 0 2px;
+  color: var(--text-dark);
+  font-size: 0.82rem !important;
+  font-weight: 700;
+}
+.activity_concern_icon {
+  font-size: 1rem;
+  margin-right: 8px;
+  flex: 0 0 auto;
+}
 .knock_main {
   margin-top: 12px;
 }
@@ -1368,9 +1392,14 @@ let LeadsPage = class LeadsPage {
                 name: tile.name,
                 swatch: tile.swatch,
                 count: notes.filter(note => note.status === tile.name).length
-            }))
-            .filter(row => row.count);
+            }));
         const knocks = statusRows.reduce((sum, row) => sum + row.count, 0);
+        const concernRows = CONCERNS.map(concern => ({
+            name: concern.name,
+            icon: concern.icon,
+            swatch: concern.swatch,
+            count: notes.filter(note => Array.isArray(note.concerns) && note.concerns.indexOf(concern.name) >= 0).length
+        }));
         const converted = statusRows
             .filter(row => CONVERTED_STATUSES.indexOf(row.name) >= 0)
             .reduce((sum, row) => sum + row.count, 0);
@@ -1379,7 +1408,8 @@ let LeadsPage = class LeadsPage {
             avgPerDay: (knocks / WEEK_DAYS).toFixed(1),
             converted: converted,
             conversionRate: knocks ? Math.round(converted / knocks * 100) : 0,
-            statusRows: statusRows
+            statusRows: statusRows,
+            concernRows: concernRows
         };
     }
     buildPipeline() {

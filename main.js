@@ -1342,6 +1342,12 @@ const HOUSE_SAMPLES = [
       appointmentInDays: 15, appointmentTime: '15:30', visitInDays: -45, visitTime: '15:45', visitMinutes: 20, pipelineStage: 'Approvals pending' }
 ];
 
+// Potential concerns seeded per house (aligned with HOUSE_SAMPLES), so the map's pin tags
+// and the Leads Activity overview read the same shared store. Mirrors the pinConcerns seed.
+const HOUSE_CONCERNS = [
+    ['Tree Shading'], [], ['Old Roof'], [], ['HOA'], [], [], ['Credit Fail']
+];
+
 // Appointment and visit dates are stored as day offsets so the demo always has events
 // around the day the app is opened, whatever that date happens to be. visitTime is the
 // seeded visit's arrival time (HH:MM), which the Site visits log shows as its check-in.
@@ -1386,6 +1392,7 @@ const seedSnapshot = () => {
             visitMinutes: house.visitMinutes === undefined ? null : house.visitMinutes,
             visitTime: house.visitTime || null,
             pipelineStage: house.pipelineStage,
+            concerns: HOUSE_CONCERNS[index] || [],
             files: [],
             isNew: false
         };
