@@ -145,14 +145,23 @@ const cloneCustomer = (customer) => ({
     id: customer.id,
     name: customer.name,
     code: customer.code,
+    phone: customer.phone || '',
     referrals: (customer.referrals || []).map(row => ({
         id: row.id,
         name: row.name,
         contact: row.contact || '',
+        phone: row.phone || '',
         date: row.date,
         status: STAGES.indexOf(row.status) === -1 ? STAGE_PENDING : row.status
     }))
 });
+
+// A referral's contact is one "email or phone" field, so only a phone-looking
+// value prefills the mass-text number.
+const phoneFromContact = (contact) => {
+    const value = String(contact || '');
+    return !/[a-z@]/i.test(value) && value.replace(/\D/g, '').length >= 10 ? value : '';
+};
 
 const loadCustomers = () => {
     try {
@@ -269,6 +278,10 @@ const template = `<ion-header>
 
         <div class="list_head d-flex">
             <h3>My customers</h3>
+            <button class="text_all_btn" (click)="openText()">
+                <ion-icon class="zmdi zmdi-comment-text"></ion-icon>
+                <span>Text all</span>
+            </button>
         </div>
 
         <div class="search_box">
@@ -363,6 +376,40 @@ const template = `<ion-header>
         </button>
     </div>
     <button class="ghost_btn" (click)="closeShare()">Cancel</button>
+</div>
+
+<div class="sheet_backdrop" *ngIf="textOpen" (click)="closeText()"></div>
+<div class="apply_sheet text_sheet" *ngIf="textOpen">
+    <h3>Text your customers</h3>
+    <p class="sheet_text">One message to every customer and referral you pick. A number you type is saved to that customer.</p>
+    <div class="text_tools d-flex">
+        <button class="mini_btn" (click)="selectAll(true)">
+            <ion-icon class="zmdi zmdi-check-all"></ion-icon>
+            <span>Select all</span>
+        </button>
+        <button class="mini_btn" (click)="selectAll(false)">
+            <ion-icon class="zmdi zmdi-close"></ion-icon>
+            <span>Clear</span>
+        </button>
+    </div>
+    <div class="text_list">
+        <div class="text_row d-flex" *ngFor="let row of textRecipients">
+            <input type="checkbox" [(ngModel)]="row.selected">
+            <div class="row_text">
+                <h4>{{ row.name }}</h4>
+                <span class="text_tag">{{ row.kind }}</span>
+            </div>
+            <input class="phone_field" type="tel" placeholder="Phone" [(ngModel)]="row.phone" (ngModelChange)="pickPhone(row)">
+        </div>
+        <p class="cust_empty" *ngIf="!textRecipients.length">No customers yet — add one first.</p>
+    </div>
+    <textarea class="field text_area" rows="3" maxlength="480" placeholder="Write the message" [(ngModel)]="textMessage"></textarea>
+    <p class="form_error" *ngIf="textError">{{ textError }}</p>
+    <p class="form_hint">{{ textSummary() }}</p>
+    <button class="dark_btn" [disabled]="textSending" (click)="sendTexts()">{{ textSending ? 'Sending…' : 'Send text' }}</button>
+    <p class="form_hint" *ngIf="smsConfigured === false">Texting isn't connected yet — add your Twilio credentials to send from the app, or use the Messages app below.</p>
+    <a class="ghost_btn" *ngIf="smsHref()" [href]="smsHref()">Open in Messages app</a>
+    <button class="ghost_btn" (click)="closeText()">Cancel</button>
 </div>`;
 
 const styles = `.ref_content {
@@ -548,7 +595,26 @@ const styles = `.ref_content {
 }
 .list_head {
   align-items: center;
+  justify-content: space-between;
   margin-top: 24px;
+}
+.text_all_btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #1e1c25;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.text_all_btn ion-icon {
+  margin-right: 6px;
+  color: #FF7110;
+  font-size: 0.95rem;
 }
 .list_head h3 {
   margin: 0;
@@ -919,6 +985,80 @@ ion-toolbar ion-title {
   margin-top: 2px;
   color: #9a9a9a;
   font-size: 0.72rem;
+}
+.text_sheet {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  max-height: calc(100vh - 96px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.text_tools {
+  align-items: center;
+  margin-top: 12px;
+}
+.text_tools .mini_btn {
+  margin-right: 8px;
+  margin-bottom: 0;
+}
+.text_list {
+  max-height: 26vh;
+  margin-top: 6px;
+  overflow-y: auto;
+}
+.text_row {
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid #f4f4f4;
+}
+.text_row:last-child {
+  border-bottom: 0;
+}
+.text_row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  accent-color: #FF7110;
+}
+.text_row .row_text {
+  flex: 1;
+  min-width: 0;
+}
+.text_tag {
+  display: block;
+  margin-top: 2px;
+  color: #9a9a9a;
+  font-size: 0.7rem;
+}
+.phone_field {
+  width: 128px;
+  margin-left: 10px;
+  padding: 9px 10px;
+  border: 1px solid #eeeeee;
+  border-radius: 10px;
+  background: #fafafa;
+  color: #1a1a1a;
+  font-family: inherit;
+  font-size: 0.76rem;
+  outline: none;
+}
+.text_area {
+  resize: none;
+  font-family: inherit;
+  line-height: 1.45;
+}
+.form_hint {
+  margin: 8px 0 0 0;
+  color: #9a9a9a;
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+.dark_btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+a.dark_btn,
+a.ghost_btn {
+  text-align: center;
+  text-decoration: none;
 }`;
 
 // The semicircle arc above is 251.33 long (pi * r, r = 80): the drawn share of it is the
@@ -950,6 +1090,12 @@ let ReferralsPage = class ReferralsPage {
         this.newContact = '';
         this.formError = '';
         this.notice = '';
+        this.textOpen = false;
+        this.textRecipients = [];
+        this.textMessage = '';
+        this.textError = '';
+        this.textSending = false;
+        this.smsConfigured = null;
     }
     ngOnInit() {
         this.customers = loadCustomers();
@@ -1146,6 +1292,118 @@ let ReferralsPage = class ReferralsPage {
         else {
             this.writeClipboard(this.shareText, 'Referral message copied — share it with a friend.');
         }
+    }
+    // ---- Mass text: one message to the whole referral book ----
+    // The recipients are every customer plus the friends they sent in, so a
+    // blast reaches the customers and the referrals in one go.
+    buildRecipients() {
+        const rows = [];
+        this.customers.forEach(cust => {
+            rows.push({ id: cust.id, kind: 'Customer', name: cust.name, phone: cust.phone || '' });
+            (cust.referrals || []).forEach(row => {
+                rows.push({
+                    id: row.id,
+                    kind: 'Referral',
+                    name: row.name,
+                    phone: row.phone || phoneFromContact(row.contact)
+                });
+            });
+        });
+        // Everyone already on file starts picked, so "Text all" is one tap.
+        return rows.map(row => Object.assign({}, row, { selected: !!row.phone }));
+    }
+    openText() {
+        this.menuOpen = false;
+        this.textOpen = true;
+        this.textMessage = '';
+        this.textError = '';
+        this.textSending = false;
+        this.textRecipients = this.buildRecipients();
+        fetch('/api/sms/status')
+            .then(response => response.json())
+            .then(payload => { this.smsConfigured = !!(payload && payload.configured); })
+            .catch(() => { this.smsConfigured = null; });
+    }
+    closeText() {
+        this.textOpen = false;
+    }
+    selectAll(on) {
+        this.textRecipients = this.textRecipients.map(row => Object.assign({}, row, { selected: on ? !!row.phone : false }));
+    }
+    // Typing a number into a row picks it, so a customer added to the blast is
+    // not silently left out.
+    pickPhone(row) {
+        if ((row.phone || '').trim()) {
+            row.selected = true;
+        }
+    }
+    textChosen() {
+        return this.textRecipients.filter(row => row.selected && (row.phone || '').trim());
+    }
+    textSummary() {
+        const total = this.textRecipients.length;
+        const missing = this.textRecipients.filter(row => !(row.phone || '').trim()).length;
+        return this.textChosen().length + ' of ' + total + ' selected'
+            + (missing ? ' \u00b7 ' + missing + ' without a phone number' : '') + '.';
+    }
+    // A number typed in the sheet belongs to the customer, so it is kept.
+    savePhones() {
+        const phones = {};
+        this.textRecipients.forEach(row => { phones[row.id] = (row.phone || '').trim(); });
+        this.customers = this.customers.map(cust => Object.assign({}, cust, {
+            phone: phones[cust.id] !== undefined ? phones[cust.id] : (cust.phone || ''),
+            referrals: (cust.referrals || []).map(row => Object.assign({}, row, {
+                phone: phones[row.id] !== undefined ? phones[row.id] : (row.phone || '')
+            }))
+        }));
+        saveCustomers(this.customers);
+    }
+    sendTexts() {
+        const chosen = this.textChosen();
+        const message = (this.textMessage || '').trim();
+        if (!message) {
+            this.textError = 'Write the message first.';
+            return;
+        }
+        if (!chosen.length) {
+            this.textError = 'Pick at least one customer with a phone number.';
+            return;
+        }
+        this.textError = '';
+        this.textSending = true;
+        this.savePhones();
+        fetch('/api/sms/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                message: message,
+                recipients: chosen.map(row => ({ id: row.id, name: row.name, phone: row.phone }))
+            })
+        })
+            .then(response => response.json())
+            .then(payload => {
+                this.textSending = false;
+                if (!payload || !payload.ok) {
+                    this.textError = (payload && payload.message) || 'The texts could not be sent.';
+                    return;
+                }
+                this.textOpen = false;
+                this.notice = 'Texted ' + payload.sent + (payload.sent === 1 ? ' customer' : ' customers')
+                    + (payload.failed ? ' \u00b7 ' + payload.failed + ' could not be sent' : '') + '.';
+            })
+            .catch(() => {
+                this.textSending = false;
+                this.textError = 'The texts could not be sent \u2014 check the connection.';
+            });
+    }
+    // Hands the same message to the phone's own Messages app, so a rep whose
+    // Twilio number is not connected yet can still text the list from this device.
+    smsHref() {
+        const numbers = this.textChosen().map(row => (row.phone || '').trim());
+        if (!numbers.length) {
+            return '';
+        }
+        return 'sms:' + numbers.join(',') + '?&body=' + encodeURIComponent((this.textMessage || '').trim());
     }
     makeCode(name) {
         const initials = (name || '').trim().split(/\s+/).map(part => part.charAt(0).toUpperCase()).join('').slice(0, 2) || 'RV';
