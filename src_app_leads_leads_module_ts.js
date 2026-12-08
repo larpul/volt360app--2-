@@ -358,7 +358,7 @@ const template = `<ion-header>
 
         <div class="leads_card">
             <div class="card_head d-flex">
-                <h3>Sales pipeline</h3>
+                <h3>Lead overview</h3>
                 <span class="count_pill">{{ stageNames.length }} stages</span>
             </div>
             <p class="pipeline_hint">Site survey pending &#8594; Approvals pending &#8594; Install ready &#8594; Install scheduled &#8594; PTO pending &#8594; RTS</p>
