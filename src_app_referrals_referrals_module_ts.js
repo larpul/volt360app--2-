@@ -315,7 +315,7 @@ const template = `<ion-header>
                         <span class="agent_name">{{ a.name }}</span>
                     </div>
                     <div class="agent_bar_track">
-                        <div class="agent_bar_fill" [style.width.%]="agentBarPct(a)"></div>
+                        <div class="agent_bar_fill" [style.width.%]="agentBarPct(a)" [style.background]="agentBarColor(i)"></div>
                         <span class="agent_bar_count">{{ a.count }}</span>
                     </div>
                 </div>
@@ -777,7 +777,6 @@ const styles = `.ref_content {
   left: 32px;
   bottom: 0;
   border-radius: 0 8px 8px 0;
-  background: linear-gradient(90deg, #FF7110, #ff9444);
   transition: width 0.4s ease;
 }
 .agent_bar_count {
@@ -1368,6 +1367,10 @@ let ReferralsPage = class ReferralsPage {
     agentBarPct(a) {
         const max = Math.max.apply(null, this.topAgents().map(x => x.count).concat([1]));
         return max ? Math.round(a.count / max * 100) : 0;
+    }
+    agentBarColor(index) {
+        const colors = ['#FF7110', '#3b7ddd', '#4b8b2a'];
+        return colors[index] || '#FF7110';
     }
     filtered() {
         const query = this.search.trim().toLowerCase();
