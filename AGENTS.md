@@ -137,7 +137,14 @@ with the Volt360 sidebar and sign-in form.
   pill), the homeowner (`ownerName`, falling back to `customerName`), the
   address, and the phone/email as `tel:` / `mailto:` links. Contact details live
   on `HOUSE_SAMPLES` in `main.js` (module `./src/app/inquiry-store.ts`) and are
-  copied into each note by the home page and `seedSnapshot`.
+  copied into each note by the home page and `seedSnapshot`. Below the contact
+  rows the sheet shows a `sheet_concerns_block` with two filter-panel-style
+  controls: a **Status** grid (the 14 `statusTiles`, each calling
+  `setInquiryStatus(tile.name)`, with the pin's current status outlined) and a
+  **Potential concerns** row of `concern_item` cards (icon + checkbox, the same
+  `concernsOptions` as the Filters panel) toggled per pin by
+  `togglePinConcern` / `isPinConcernSelected`. Their styles are scoped to
+  `.sheet_concerns_block` in the module 1020 stylesheet.
   The green **Arrived** button is the check-in: `checkIn()` stamps
   `checkInLat`/`checkInLng` (the device's position, or the house pin marked
   `checkInApprox` when geolocation is denied) and starts the visit timer. While
