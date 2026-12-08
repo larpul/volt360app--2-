@@ -99,7 +99,9 @@ __webpack_require__.r(__webpack_exports__);
 // note in the inquiry store carries an appointmentDate/appointmentTime (seeded from the demo
 // houses, or set from the map), and this page reads them back as a chronological list with a
 // per-appointment status - Scheduled (today or later), Completed (past and a site visit was
-// recorded for the property) or Missed (past with no visit).
+// recorded for the property) or Missed (past with no visit). Each row also has a status
+// dropdown (the 14 prospect statuses); picking Follow up or Reschedule opens an Ionic
+// date+time picker so the rep can set a new appointment time, which updates the row in place.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const template = `<ion-header>
@@ -144,7 +146,36 @@ const template = `<ion-header>
                         <span class="meta_item"><strong>Time</strong>{{ appt.time }}</span>
                         <span class="meta_item"><strong>Stage</strong>{{ appt.stage }}</span>
                     </div>
+                    <div class="status_select">
+                        <button type="button" class="status_select_btn" (click)="toggleStatusMenu(appt.id)">
+                            <span class="status_dot" [style.background]="appt.swatch"></span>
+                            <span class="status_select_label">{{ appt.prospectStatus }}</span>
+                            <ion-icon class="zmdi zmdi-caret-down" [class.open]="openStatusId === appt.id"></ion-icon>
+                        </button>
+                        <div class="status_menu" *ngIf="openStatusId === appt.id">
+                            <button type="button" class="status_menu_item" *ngFor="let tile of statusTiles" (click)="pickStatus(appt, tile)">
+                                <span class="status_dot" [style.background]="tile.swatch"></span>{{ tile.name }}
+                            </button>
+                        </div>
+                    </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="status_backdrop" *ngIf="openStatusId" (click)="openStatusId = null"></div>
+
+    <div class="picker_overlay" *ngIf="rescheduleId">
+        <div class="picker_sheet">
+            <div class="picker_head d-flex">
+                <h3>{{ rescheduleMode === 'Reschedule' ? 'Reschedule appointment' : 'Set follow-up appointment' }}</h3>
+                <ion-icon class="zmdi zmdi-close" (click)="closeReschedule()"></ion-icon>
+            </div>
+            <p class="picker_sub">{{ rescheduleName }} &middot; pick a new date and time</p>
+            <ion-datetime class="appt_picker" presentation="date-time" [value]="pickerValue" (ionChange)="onPickerChange($event)"></ion-datetime>
+            <div class="picker_actions d-flex">
+                <ion-button fill="clear" (click)="closeReschedule()">Cancel</ion-button>
+                <ion-button class="picker_save" (click)="saveReschedule()">Save appointment</ion-button>
             </div>
         </div>
     </div>
@@ -227,6 +258,7 @@ ion-header ion-toolbar ion-title {
 .visit_row {
   padding: 14px 0;
   border-bottom: 1px solid var(--border-line-color);
+  position: relative;
 }
 .visit_row:last-child {
   padding-bottom: 0;
@@ -259,7 +291,7 @@ ion-header ion-toolbar ion-title {
 }
 .visit_body {
   width: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 .appt_top {
   align-items: center;
@@ -315,6 +347,133 @@ ion-header ion-toolbar ion-title {
   margin-right: 5px;
   color: var(--text-dark);
   font-weight: 700;
+}
+.status_select {
+  position: relative;
+  margin-top: 10px;
+}
+.status_select_btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-line-color);
+  border-radius: 20px;
+  background: var(--bg-white);
+  color: var(--text-dark);
+  font-size: 0.7rem !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+.status_select_btn .zmdi-caret-down {
+  font-size: 0.8rem;
+  color: var(--text-light2);
+  transition: transform 0.18s;
+}
+.status_select_btn .zmdi-caret-down.open {
+  transform: rotate(180deg);
+}
+.status_dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status_menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  min-width: 200px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--bg-white);
+  box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-line-color);
+}
+.status_menu_item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dark);
+  font-size: 0.74rem !important;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.status_menu_item:active {
+  background: rgba(255, 113, 16, 0.08);
+}
+.status_backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
+.picker_overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.picker_sheet {
+  width: 100%;
+  max-width: 420px;
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 18px;
+  background: var(--bg-white);
+  box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.4);
+  padding: 16px;
+}
+.picker_head {
+  align-items: center;
+  justify-content: space-between;
+}
+.picker_head h3 {
+  margin: 0;
+  color: var(--text-dark);
+  font-size: 1rem !important;
+  font-weight: 700;
+}
+.picker_head .zmdi-close {
+  font-size: 1.3rem;
+  color: var(--text-light2);
+  cursor: pointer;
+}
+.picker_sub {
+  margin: 6px 0 12px 0;
+  color: var(--text-light2);
+  font-size: 0.78rem !important;
+  font-weight: 500;
+}
+.appt_picker {
+  width: 100%;
+  border-radius: 12px;
+  --background: var(--bg-white);
+}
+.picker_actions {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.picker_save {
+  --background: var(--primary);
+  --background-activated: #e6640d;
+  --color: #ffffff;
+  font-weight: 600;
 }`;
 
 let SiteVisitsPage = class SiteVisitsPage {
@@ -323,8 +482,19 @@ let SiteVisitsPage = class SiteVisitsPage {
         this.appointmentCount = 0;
         this.nextLabel = 'No appointments yet';
         this.statusCounts = { Scheduled: 0, Completed: 0, Missed: 0 };
+        this.statusTiles = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.STATUS_TILES;
+        this.openStatusId = null;
+        this.rescheduleId = null;
+        this.rescheduleMode = '';
+        this.rescheduleName = '';
+        this.pickerValue = '';
     }
     ngOnInit() {
+        this.buildAppointments();
+    }
+    // Rebuild the whole list from the store - run on load and after a reschedule so the row
+    // moves to its new date slot and the status badge/counts refresh.
+    buildAppointments() {
         const data = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.InquiryStore.snapshot();
         // A property counts as visited if a site visit was recorded for it (persisted in the
         // visit log) or the in-memory note still carries a visit date.
@@ -337,6 +507,7 @@ let SiteVisitsPage = class SiteVisitsPage {
             const note = data.notes[inquiry.id] || {};
             if (!note.appointmentDate) return;
             const status = this.statusFor(note, visited[inquiry.id], today);
+            const meta = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.STATUS_TILES.find(tile => tile.name === note.status) || src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.STATUS_TILES[0];
             const entry = {
                 id: inquiry.id,
                 customerName: note.customerName || 'New inquiry',
@@ -347,7 +518,12 @@ let SiteVisitsPage = class SiteVisitsPage {
                 stage: note.pipelineStage || '—',
                 status: status,
                 statusClass: status.toLowerCase(),
-                sortKey: note.appointmentDate + ' ' + (note.appointmentTime || '')
+                sortKey: note.appointmentDate + ' ' + (note.appointmentTime || ''),
+                prospectStatus: note.status || meta.name,
+                swatch: meta.swatch,
+                colour: meta.colour,
+                appointmentDate: note.appointmentDate,
+                appointmentTime: note.appointmentTime || ''
             };
             (note.appointmentDate >= today ? upcoming : past).push(entry);
         });
@@ -361,6 +537,60 @@ let SiteVisitsPage = class SiteVisitsPage {
         this.nextLabel = upcoming.length
             ? 'Next up: ' + upcoming[0].day + ' ' + upcoming[0].month
             : (past.length ? 'Last: ' + past[0].day + ' ' + past[0].month : 'No appointments yet');
+    }
+    toggleStatusMenu(id) {
+        this.openStatusId = this.openStatusId === id ? null : id;
+    }
+    // Tapping a status tile sets the prospect's status. Follow up and Reschedule also open the
+    // date+time picker so the rep can set the new appointment time.
+    pickStatus(appt, tile) {
+        this.openStatusId = null;
+        const data = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.InquiryStore.snapshot();
+        const note = data.notes[appt.id];
+        if (note) {
+            note.status = tile.name;
+            note.statusClass = 'status_' + tile.colour;
+            note.colour = tile.colour;
+        }
+        appt.prospectStatus = tile.name;
+        appt.swatch = tile.swatch;
+        appt.colour = tile.colour;
+        if (tile.name === 'Follow up' || tile.name === 'Reschedule') {
+            this.rescheduleId = appt.id;
+            this.rescheduleMode = tile.name;
+            this.rescheduleName = appt.customerName;
+            const base = appt.appointmentDate && appt.appointmentTime
+                ? appt.appointmentDate + 'T' + appt.appointmentTime
+                : (this.todayISO() + 'T09:00');
+            this.pickerValue = base.length >= 16 ? base.slice(0, 16) + ':00' : base + ':00';
+        }
+    }
+    onPickerChange(ev) {
+        this.pickerValue = ev.detail && ev.detail.value ? ev.detail.value : this.pickerValue;
+    }
+    closeReschedule() {
+        this.rescheduleId = null;
+        this.rescheduleMode = '';
+        this.rescheduleName = '';
+        this.pickerValue = '';
+    }
+    // Save the picked date+time onto the prospect's note, then rebuild so the row jumps to its
+    // new slot and the status badge recomputes.
+    saveReschedule() {
+        if (!this.pickerValue || !this.rescheduleId) {
+            this.closeReschedule();
+            return;
+        }
+        const date = this.pickerValue.slice(0, 10);
+        const time = this.pickerValue.slice(11, 16);
+        const data = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.InquiryStore.snapshot();
+        const note = data.notes[this.rescheduleId];
+        if (note) {
+            note.appointmentDate = date;
+            note.appointmentTime = time;
+        }
+        this.closeReschedule();
+        this.buildAppointments();
     }
     // Scheduled = today or later. A past appointment is Completed when a site visit was
     // recorded for the property, otherwise Missed.
