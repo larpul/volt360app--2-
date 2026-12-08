@@ -303,6 +303,26 @@ const template = `<ion-header>
             <p class="ref_stats_note" *ngIf="!cardLoading && !cardTotal">No card activity yet \u2014 share your QR business card to start tracking referrals.</p>
         </div>
 
+        <div class="agent_chart_card">
+            <div class="ref_stats_head d-flex">
+                <h3>Top agents by referrals</h3>
+                <ion-icon class="zmdi zmdi-trending-up"></ion-icon>
+            </div>
+            <div class="agent_chart" *ngIf="topAgents().length">
+                <div class="agent_bar_row" *ngFor="let a of topAgents(); let i = index">
+                    <div class="agent_bar_label">
+                        <span class="agent_rank" [class.rank-1]="i === 0">{{ i + 1 }}</span>
+                        <span class="agent_name">{{ a.name }}</span>
+                    </div>
+                    <div class="agent_bar_track">
+                        <div class="agent_bar_fill" [style.width.%]="agentBarPct(a)"></div>
+                        <span class="agent_bar_count">{{ a.count }}</span>
+                    </div>
+                </div>
+            </div>
+            <p class="ref_stats_note" *ngIf="!topAgents().length">No referral data yet — add referrals to see the leaderboard.</p>
+        </div>
+
         <div class="list_head d-flex">
             <h3>Pending referrals</h3>
         </div>
@@ -696,6 +716,77 @@ const styles = `.ref_content {
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+.agent_chart_card {
+  margin-top: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #eeeeee;
+}
+.agent_chart {
+  margin-top: 16px;
+}
+.agent_bar_row {
+  margin-bottom: 14px;
+}
+.agent_bar_row:last-child {
+  margin-bottom: 0;
+}
+.agent_bar_label {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.agent_rank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #f1f1f1;
+  color: #8a8a8a;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.agent_rank.rank-1 {
+  background: #FF7110;
+  color: #ffffff;
+}
+.agent_name {
+  color: #1a1a1a;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.agent_bar_track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding-left: 32px;
+  border-radius: 8px;
+  background: #f5f5f5;
+  overflow: hidden;
+}
+.agent_bar_fill {
+  position: absolute;
+  top: 0;
+  left: 32px;
+  bottom: 0;
+  border-radius: 0 8px 8px 0;
+  background: linear-gradient(90deg, #FF7110, #ff9444);
+  transition: width 0.4s ease;
+}
+.agent_bar_count {
+  position: relative;
+  z-index: 1;
+  margin-left: 10px;
+  color: #1a1a1a;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 .list_head {
   align-items: center;
@@ -1266,6 +1357,17 @@ let ReferralsPage = class ReferralsPage {
             return iso;
         }
         return (MONTHS[parseInt(parts[1], 10) - 1] || '') + ' ' + parseInt(parts[2], 10);
+    }
+    topAgents() {
+        return this.customers
+            .map(c => ({ name: c.name, count: c.referrals.length }))
+            .filter(a => a.count > 0)
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 3);
+    }
+    agentBarPct(a) {
+        const max = Math.max.apply(null, this.topAgents().map(x => x.count).concat([1]));
+        return max ? Math.round(a.count / max * 100) : 0;
     }
     filtered() {
         const query = this.search.trim().toLowerCase();
