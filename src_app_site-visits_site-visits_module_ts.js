@@ -95,10 +95,11 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _angular_core__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! @angular/core */ 3184);
 /* harmony import */ var src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! src/app/inquiry-store */ 9200);
 
-// The log of past site visits: where each visit happened, when the technician checked in and
-// what they wrote down while they were there. Check out on the Home map appends a visit to
-// VisitLog, which keeps it in localStorage, and the store's own visited houses (the seeded
-// demo visits) fill in the earlier history.
+// The appointment log: every prospect's scheduled appointment in one place. Each prospect
+// note in the inquiry store carries an appointmentDate/appointmentTime (seeded from the demo
+// houses, or set from the map), and this page reads them back as a chronological list with a
+// per-appointment status - Scheduled (today or later), Completed (past and a site visit was
+// recorded for the property) or Missed (past with no visit).
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const template = `<ion-header>
@@ -106,36 +107,43 @@ const template = `<ion-header>
         <ion-buttons slot="start">
             <ion-menu-button></ion-menu-button>
         </ion-buttons>
-        <ion-title>Site visits</ion-title>
+        <ion-title>Appointments</ion-title>
     </ion-toolbar>
 </ion-header>
 
 <ion-content class="bg_color" fullscreen>
     <div class="visits_wrap">
         <div class="visits_hero">
-            <h2>{{ visitCount }}</h2>
-            <span>site visits logged</span>
-            <p>{{ lastVisitLabel }}</p>
+            <h2>{{ appointmentCount }}</h2>
+            <span>appointments scheduled</span>
+            <p>{{ nextLabel }}</p>
+            <div class="hero_status_row d-flex">
+                <span class="hero_status st_scheduled">Scheduled {{ statusCounts.Scheduled }}</span>
+                <span class="hero_status st_completed">Completed {{ statusCounts.Completed }}</span>
+                <span class="hero_status st_missed">Missed {{ statusCounts.Missed }}</span>
+            </div>
         </div>
 
         <div class="visits_card">
             <div class="card_head d-flex">
-                <h3>Visit log</h3>
+                <h3>Appointment log</h3>
             </div>
-            <p class="empty_note" *ngIf="!visits.length">No site visits logged yet. Check in on a house from the map, check out when you leave, and the visit lands here.</p>
-            <div class="visit_row d-flex" *ngFor="let visit of visits">
+            <p class="empty_note" *ngIf="!appointments.length">No appointments scheduled yet. Set an appointment date on a prospect from the map and it lands here.</p>
+            <div class="visit_row d-flex" *ngFor="let appt of appointments">
                 <div class="date_box">
-                    <strong>{{ visit.day }}</strong>
-                    <span>{{ visit.month }}</span>
+                    <strong>{{ appt.day }}</strong>
+                    <span>{{ appt.month }}</span>
                 </div>
                 <div class="visit_body">
-                    <h4>{{ visit.customerName }}</h4>
-                    <p class="visit_addr">{{ visit.locationAddress }}</p>
-                    <div class="visit_meta d-flex">
-                        <span class="meta_item"><strong>Check-in</strong>{{ visit.checkIn }}</span>
-                        <span class="meta_item"><strong>Saved location</strong>{{ visit.coords }}</span>
+                    <div class="appt_top d-flex">
+                        <h4>{{ appt.customerName }}</h4>
+                        <span class="appt_status {{ appt.statusClass }}">{{ appt.status }}</span>
                     </div>
-                    <p class="visit_note">{{ visit.notes }}</p>
+                    <p class="visit_addr">{{ appt.locationAddress }}</p>
+                    <div class="visit_meta d-flex">
+                        <span class="meta_item"><strong>Time</strong>{{ appt.time }}</span>
+                        <span class="meta_item"><strong>Stage</strong>{{ appt.stage }}</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -181,6 +189,20 @@ ion-header ion-toolbar ion-title {
   color: #ffffff;
   font-size: 0.85rem !important;
   font-weight: 500;
+}
+.hero_status_row {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px;
+}
+.hero_status {
+  padding: 5px 11px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 0.66rem !important;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 .visits_card {
   width: calc(100% - 40px);
@@ -239,11 +261,36 @@ ion-header ion-toolbar ion-title {
   width: 100%;
   overflow: hidden;
 }
+.appt_top {
+  align-items: center;
+  justify-content: space-between;
+}
 .visit_body h4 {
   margin: 0 0 2px 0;
   color: var(--text-dark);
   font-size: 0.92rem !important;
   font-weight: 600;
+}
+.appt_status {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 0.62rem !important;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.appt_status.scheduled {
+  background: rgba(255, 113, 16, 0.12);
+  color: var(--primary);
+}
+.appt_status.completed {
+  background: rgba(22, 163, 74, 0.12);
+  color: #16a34a;
+}
+.appt_status.missed {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
 }
 .visit_addr {
   margin: 0;
@@ -268,36 +315,65 @@ ion-header ion-toolbar ion-title {
   margin-right: 5px;
   color: var(--text-dark);
   font-weight: 700;
-}
-.visit_note {
-  margin: 6px 0 0 0;
-  color: var(--text-light2);
-  font-size: 0.75rem !important;
-  line-height: 1.45;
 }`;
 
 let SiteVisitsPage = class SiteVisitsPage {
     constructor() {
-        this.visits = [];
-        this.visitCount = 0;
-        this.lastVisitLabel = 'No site visits yet';
+        this.appointments = [];
+        this.appointmentCount = 0;
+        this.nextLabel = 'No appointments yet';
+        this.statusCounts = { Scheduled: 0, Completed: 0, Missed: 0 };
     }
     ngOnInit() {
         const data = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.InquiryStore.snapshot();
-        this.visits = src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.VisitLog.entries(data).map(visit => ({
-            id: visit.id,
-            customerName: visit.customerName,
-            locationAddress: visit.locationAddress,
-            day: this.dayLabel(visit.visitDate),
-            month: this.monthLabel(visit.visitDate),
-            checkIn: visit.checkInTime || 'Not recorded',
-            coords: this.coordsLabel(visit),
-            notes: visit.notes || 'No notes from this visit'
-        }));
-        this.visitCount = this.visits.length;
-        this.lastVisitLabel = this.visits.length
-            ? 'Most recent: ' + this.visits[0].day + ' ' + this.visits[0].month
-            : 'No site visits yet';
+        // A property counts as visited if a site visit was recorded for it (persisted in the
+        // visit log) or the in-memory note still carries a visit date.
+        const visited = {};
+        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_0__.VisitLog.entries(data).forEach(v => { visited[v.id] = true; });
+        const today = this.todayISO();
+        const upcoming = [];
+        const past = [];
+        data.inquiries.forEach(inquiry => {
+            const note = data.notes[inquiry.id] || {};
+            if (!note.appointmentDate) return;
+            const status = this.statusFor(note, visited[inquiry.id], today);
+            const entry = {
+                id: inquiry.id,
+                customerName: note.customerName || 'New inquiry',
+                locationAddress: note.locationAddress || 'Location not set',
+                day: this.dayLabel(note.appointmentDate),
+                month: this.monthLabel(note.appointmentDate),
+                time: note.appointmentTime || 'Not set',
+                stage: note.pipelineStage || '—',
+                status: status,
+                statusClass: status.toLowerCase(),
+                sortKey: note.appointmentDate + ' ' + (note.appointmentTime || '')
+            };
+            (note.appointmentDate >= today ? upcoming : past).push(entry);
+        });
+        // Soonest upcoming first, then most recent past first.
+        upcoming.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+        past.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+        this.appointments = upcoming.concat(past);
+        this.appointmentCount = this.appointments.length;
+        this.statusCounts = { Scheduled: 0, Completed: 0, Missed: 0 };
+        this.appointments.forEach(a => { this.statusCounts[a.status] = (this.statusCounts[a.status] || 0) + 1; });
+        this.nextLabel = upcoming.length
+            ? 'Next up: ' + upcoming[0].day + ' ' + upcoming[0].month
+            : (past.length ? 'Last: ' + past[0].day + ' ' + past[0].month : 'No appointments yet');
+    }
+    // Scheduled = today or later. A past appointment is Completed when a site visit was
+    // recorded for the property, otherwise Missed.
+    statusFor(note, visited, today) {
+        if (note.appointmentDate >= today) return 'Scheduled';
+        if (note.visitDate || visited) return 'Completed';
+        return 'Missed';
+    }
+    todayISO() {
+        const d = new Date();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return d.getFullYear() + '-' + m + '-' + day;
     }
     dayLabel(isoDate) {
         return isoDate ? String(parseInt(isoDate.slice(8, 10), 10)) : '';
@@ -305,12 +381,6 @@ let SiteVisitsPage = class SiteVisitsPage {
     monthLabel(isoDate) {
         const month = isoDate ? parseInt(isoDate.slice(5, 7), 10) : 0;
         return month ? MONTHS[month - 1] : '';
-    }
-    // Where the visit was saved: the position the device stamped at check-in, or the house's
-    // own pin when the browser would not give one.
-    coordsLabel(visit) {
-        const hasCoords = visit.lat !== undefined && visit.lat !== null && visit.lng !== undefined && visit.lng !== null;
-        return hasCoords ? visit.lat.toFixed(5) + ', ' + visit.lng.toFixed(5) : 'Location not recorded';
     }
 };
 SiteVisitsPage = (0,tslib__WEBPACK_IMPORTED_MODULE_2__.__decorate)([
