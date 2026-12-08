@@ -71,6 +71,7 @@ const sheets = require('./google-sheets');
 const calendar = require('./google-calendar');
 const email = require('./email');
 const notifications = require('./notifications');
+const sms = require('./sms');
 
 function readJsonFile(filePath, fallback) {
     try { return JSON.parse(fs.readFileSync(filePath, 'utf8')); }
@@ -1142,6 +1143,56 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/notifications/read-all') {
         notifications.markAllRead();
         sendJson(res, 200, { ok: true, unread: 0 });
+        return;
+    }
+
+    // ---- Mass texting (Referrals page) ----
+    // Whether the app can send texts itself, or the page should hand the message
+    // to the phone's own Messages app.
+    if (req.method === 'GET' && url.pathname === '/api/sms/status') {
+        sendJson(res, 200, { configured: sms.isConfigured() });
+        return;
+    }
+    // One text to every selected customer and referral. Answers per recipient so
+    // the page can report who went through and who did not.
+    if (req.method === 'POST' && url.pathname === '/api/sms/send') {
+        readJsonBody(req, 128 * 1024).then(function (body) {
+            if (!sms.isConfigured()) {
+                sendJson(res, 200, {
+                    ok: false,
+                    configured: false,
+                    code: 'not_configured',
+                    message: 'Texting isn\'t connected yet - add your Twilio credentials to send from the app.'
+                });
+                return;
+            }
+            var message = String((body && body.message) || '').trim();
+            var recipients = body && Array.isArray(body.recipients) ? body.recipients : [];
+            if (!message) {
+                sendJson(res, 400, { ok: false, configured: true, message: 'A message is required.' });
+                return;
+            }
+            if (!recipients.length) {
+                sendJson(res, 400, { ok: false, configured: true, message: 'Pick at least one customer to text.' });
+                return;
+            }
+            sms.sendMass(message, recipients)
+                .then(function (payload) {
+                    // Record the blast in the activity bell (no second email for it).
+                    notifications.add('sms_blast', 'Mass text sent',
+                        payload.sent + ' of ' + payload.total + ' texts sent to customers.',
+                        { sent: payload.sent, failed: payload.failed },
+                        { email: false });
+                    sendJson(res, 200, payload);
+                })
+                .catch(function (error) {
+                    sendJson(res, 500, {
+                        ok: false,
+                        configured: true,
+                        message: String((error && error.message) || error)
+                    });
+                });
+        });
         return;
     }
 

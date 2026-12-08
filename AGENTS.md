@@ -269,6 +269,29 @@ with the Volt360 sidebar and sign-in form.
   bell still works.
 
 
+## Mass texting (Referrals page)
+
+The Referrals page's **Text all** button opens a sheet that lists every customer
+and every referral contact in one place. A referral's single `contact` field is
+used as its phone number when it looks like one; otherwise the rep types a
+number in the row (it is saved back onto that customer) and the row picks itself.
+Write the message and tap **Send text**.
+
+`POST /api/sms/send` (with `{message, recipients:[{name, phone}]}`) sends one text
+per number through Twilio in `server/sms.js` — Node's built-in `fetch`, no npm
+install. Numbers are de-duplicated, normalized to E.164, and capped at 200 per
+blast; the answer reports each recipient so the sheet can say what failed.
+`GET /api/sms/status` tells the page whether Twilio is connected. A sent blast is
+recorded in the activity bell as `sms_blast` (no second email).
+
+Twilio is optional at boot: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and either
+`TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID` arrive through
+`/run/base44/app.env`. Without them `/api/sms/send` answers `not_configured`
+with a message the sheet shows, and the sheet's **Open in Messages app** link
+hands the same numbers and message to the phone's own Messages app instead. US
+numbers also need A2P 10DLC brand + campaign registration in Twilio before
+messages to US mobiles are delivered.
+
 ## Vercel Card Activity backend
 
 `api/card-api.js` is a Node Vercel Function using `@neondatabase/serverless`
