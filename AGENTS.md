@@ -269,6 +269,22 @@ with the Volt360 sidebar and sign-in form.
   bell still works.
 
 
+## Solar scan page (Google Detected Arrays)
+
+The solar scan page (`src_app_solar-scan_solar-scan_module_ts.js`) scans every
+prospect on the map for existing solar panels. The backend
+`server/uploads-server.js` (`roofScan` → `solarRoofData`) now requests
+`additionalInsights=DETECTED_ARRAYS` from the Google Solar API
+`buildingInsights:findClosest` endpoint. Google's **Detected Arrays** feature
+reports `detectedArrays.detectionStatus` directly:
+`DETECTION_STATUS_ARRAYS_DETECTED` (panels found — includes array count and
+polygon GeoJSON), `DETECTION_STATUS_NO_ARRAYS_DETECTED` (no panels), or
+`DETECTION_STATUS_DATA_UNAVAILABLE` (Google hasn't analysed that roof). This is
+the **primary** `hasSolar` signal. The Gemini AI satellite-image check
+(`aiPanelCheck`) is a **fallback** used only when the detection status is
+unavailable. The scan page shows "Detected by Google roof data" or "Confirmed by
+Google roof data" next to each result.
+
 ## Vercel Card Activity backend
 
 `api/card-api.js` is a Node Vercel Function using `@neondatabase/serverless`

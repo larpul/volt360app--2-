@@ -122,7 +122,7 @@ const template = `<ion-header>
     <div class="scan_wrap">
         <div class="scan_hero animate__animated animate__fadeInUp">
             <h2>Houses with solar</h2>
-            <p class="hero_text">Every prospect on the map is checked against Google's roof data and an AI look at the satellite image. The houses that already have panels are the ones flagged here.</p>
+            <p class="hero_text">Every prospect on the map is checked against Google's roof data, which detects existing solar arrays directly from the roof imagery. Houses Google hasn't analysed yet fall back to an AI look at the satellite image. The houses that already have panels are the ones flagged here.</p>
             <div class="hero_actions">
                 <ion-button class="scan_btn" [disabled]="scanning" (click)="runScan()">
                     <ion-icon slot="start" class="zmdi zmdi-sun"></ion-icon>
@@ -157,6 +157,8 @@ const template = `<ion-header>
                     <span class="verdict" [ngClass]="row.verdict">{{ verdictLabel(row) }}</span>
                 </div>
                 <p class="ai_line" *ngIf="row.summary">{{ row.summary }}</p>
+                <p class="detect_source" *ngIf="row.roof && row.roof.detectedArrays && row.roof.detectedArrays.status === 'DETECTION_STATUS_ARRAYS_DETECTED'">Detected by Google roof data</p>
+                <p class="detect_source" *ngIf="row.roof && row.roof.detectedArrays && row.roof.detectedArrays.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED'">Confirmed by Google roof data</p>
                 <div class="roof_row" *ngIf="row.roof">
                     <span class="roof_chip" *ngIf="row.roof.roofAreaM2">{{ row.roof.roofAreaM2 }} m2 roof</span>
                     <span class="roof_chip" *ngIf="row.roof.maxPanels">up to {{ row.roof.maxPanels }} panels</span>
@@ -334,6 +336,12 @@ const styles = `.scan_wrap {
   color: var(--text-dark);
   font-size: 0.8rem;
   line-height: 1.45;
+}
+.detect_source {
+  margin: 4px 0 0 0;
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-weight: 600;
 }
 .roof_row {
   display: flex;

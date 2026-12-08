@@ -102,9 +102,14 @@ async function googleJson(url, ms, body) {
 
 // Google's roof data: usable roof area, how many panels fit, and how much sun it gets.
 async function solarRoofData(lat, lng) {
+    // additionalInsights=DETECTED_ARRAYS asks Google's Solar API to report whether solar
+    // panels are already installed on this roof — the "Detected Arrays" feature. The
+    // detectionStatus tells us directly (ARRAYS_DETECTED / NO_ARRAYS_DETECTED / DATA_UNAVAILABLE),
+    // so the scan page can flag houses with solar from the roof data itself.
     const url = 'https://solar.googleapis.com/v1/buildingInsights:findClosest'
         + '?location.latitude=' + lat + '&location.longitude=' + lng
-        + '&requiredQuality=HIGH&key=' + encodeURIComponent(SOLAR_API_KEY);
+        + '&requiredQuality=HIGH&additionalInsights=DETECTED_ARRAYS'
+        + '&key=' + encodeURIComponent(SOLAR_API_KEY);
     const result = await googleJson(url, 20000);
     if (result.status === 404) {
         return { available: false, reason: 'Google has no roof data for this address.' };
@@ -128,6 +133,22 @@ async function solarRoofData(lat, lng) {
         lng: Math.round(panel.center.longitude * 1000000) / 1000000,
         portrait: panel.orientation === 'PORTRAIT'
     }));
+    // Google's Detected Arrays: the roof-data signal for existing solar. detectionStatus is
+    // DETECTION_STATUS_ARRAYS_DETECTED, DETECTION_STATUS_NO_ARRAYS_DETECTED or
+    // DETECTION_STATUS_DATA_UNAVAILABLE. arrays holds the panel polygons when detected.
+    const detected = result.body.detectedArrays || null;
+    let detectionStatus = null;
+    let arrayCount = 0;
+    let captureDate = null;
+    if (detected) {
+        detectionStatus = detected.detectionStatus || null;
+        arrayCount = Array.isArray(detected.arrays) ? detected.arrays.length : 0;
+        if (detected.latestCaptureDate) {
+            captureDate = (detected.latestCaptureDate.year || '')
+                + '-' + String(detected.latestCaptureDate.month || '').padStart(2, '0')
+                + '-' + String(detected.latestCaptureDate.day || '').padStart(2, '0');
+        }
+    }
     return {
         available: true,
         imageryQuality: result.body.imageryQuality || null,
@@ -137,7 +158,12 @@ async function solarRoofData(lat, lng) {
         capacityKw: panels && watts ? Math.round(panels * watts / 100) / 10 : null,
         panels: layout,
         panelWidthMeters: typeof potential.panelWidthMeters === 'number' ? potential.panelWidthMeters : null,
-        panelHeightMeters: typeof potential.panelHeightMeters === 'number' ? potential.panelHeightMeters : null
+        panelHeightMeters: typeof potential.panelHeightMeters === 'number' ? potential.panelHeightMeters : null,
+        detectedArrays: detected ? {
+            status: detectionStatus,
+            arrayCount: arrayCount,
+            captureDate: captureDate
+        } : null
     };
 }
 
@@ -216,14 +242,37 @@ async function roofScan(lat, lng) {
         return scanCache.get(cacheKey);
     }
     const roof = await solarRoofData(lat, lng);
-    const ai = GEMINI_API_KEY
-        ? await aiPanelCheck(lat, lng, roof)
-        : { hasSolar: null, confidence: null, summary: 'Add an AI key so the roof can be checked for existing panels.' };
+    // Google's Detected Arrays is the primary signal: Google's roof data itself says
+    // whether panels are already up. The AI satellite check is a fallback for when
+    // the detection status is unavailable (Google hasn't analysed that roof yet).
+    let hasSolar = null;
+    let confidence = null;
+    let summary = '';
+    const detected = roof && roof.available && roof.detectedArrays ? roof.detectedArrays : null;
+    if (detected && detected.status === 'DETECTION_STATUS_ARRAYS_DETECTED') {
+        hasSolar = true;
+        confidence = 0.95;
+        summary = 'Google roof data detected ' + (detected.arrayCount || 1)
+            + ' existing solar array' + (detected.arrayCount > 1 ? 's' : '') + ' on this roof.';
+    } else if (detected && detected.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED') {
+        hasSolar = false;
+        confidence = 0.95;
+        summary = 'Google roof data confirms no solar panels are installed on this roof.';
+    } else {
+        // Detection unavailable (or roof data missing the detectedArrays field) —
+        // fall back to the AI satellite-image check.
+        const ai = GEMINI_API_KEY
+            ? await aiPanelCheck(lat, lng, roof)
+            : { hasSolar: null, confidence: null, summary: 'Add an AI key so the roof can be checked for existing panels.' };
+        hasSolar = ai.hasSolar;
+        confidence = ai.confidence;
+        summary = ai.summary;
+    }
     const payload = {
         ok: true,
-        hasSolar: ai.hasSolar,
-        confidence: ai.confidence,
-        summary: ai.summary,
+        hasSolar: hasSolar,
+        confidence: confidence,
+        summary: summary,
         roof: roof,
         aiConfigured: !!GEMINI_API_KEY,
         solarConfigured: true
