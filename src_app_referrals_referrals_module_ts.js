@@ -267,6 +267,33 @@ const template = `<ion-header>
             </div>
         </div>
 
+        <div class="card_ref_stats">
+            <div class="ref_stats_head d-flex">
+                <h3>Referrals from business card</h3>
+                <ion-icon class="zmdi zmdi-card"></ion-icon>
+            </div>
+            <div class="ref_stats_grid d-flex">
+                <div class="ref_stat">
+                    <strong>{{ cardScans }}</strong>
+                    <span>QR scans</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardShares }}</strong>
+                    <span>Card shares</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardCallbacks }}</strong>
+                    <span>Callbacks</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardBookings }}</strong>
+                    <span>Bookings</span>
+                </div>
+            </div>
+            <p class="ref_stats_note" *ngIf="cardLoading">Loading card activity\u2026</p>
+            <p class="ref_stats_note" *ngIf="!cardLoading && !cardTotal">No card activity yet \u2014 share your QR business card to start tracking referrals.</p>
+        </div>
+
         <div class="list_head d-flex">
             <h3>Pending referrals</h3>
         </div>
@@ -545,6 +572,58 @@ const styles = `.ref_content {
 }
 .how_box p:last-child {
   margin-bottom: 0;
+}
+.card_ref_stats {
+  margin-top: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #eeeeee;
+}
+.ref_stats_head {
+  align-items: center;
+  justify-content: space-between;
+}
+.ref_stats_head h3 {
+  margin: 0;
+  color: #1a1a1a;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.ref_stats_head ion-icon {
+  color: #ff6a00;
+  font-size: 1.2rem;
+}
+.ref_stats_grid {
+  margin-top: 14px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ref_stat {
+  flex: 1 1 0;
+  min-width: 70px;
+  text-align: center;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: #f8f8f8;
+}
+.ref_stat strong {
+  display: block;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #1a1a1a;
+  line-height: 1.2;
+}
+.ref_stat span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: #8a8a8a;
+}
+.ref_stats_note {
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+  color: #9a9a9a;
 }
 .list_head {
   align-items: center;
@@ -950,9 +1029,26 @@ let ReferralsPage = class ReferralsPage {
         this.newContact = '';
         this.formError = '';
         this.notice = '';
+        this.cardScans = 0;
+        this.cardShares = 0;
+        this.cardCallbacks = 0;
+        this.cardBookings = 0;
+        this.cardTotal = 0;
+        this.cardLoading = true;
     }
     ngOnInit() {
         this.customers = loadCustomers();
+        this.loadCardStats();
+    }
+    loadCardStats() {
+        fetch('/api/card/scans').then(function (r) { return r.json(); }).then(function (data) {
+            this.cardScans = data.scanCount || 0;
+            this.cardShares = data.shares || 0;
+            this.cardCallbacks = data.callbacks || 0;
+            this.cardBookings = data.bookings || 0;
+            this.cardTotal = data.total || 0;
+            this.cardLoading = false;
+        }.bind(this)).catch(function () { this.cardLoading = false; }.bind(this));
     }
     customerCount() {
         return this.customers.length;

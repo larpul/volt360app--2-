@@ -1265,17 +1265,23 @@ const server = http.createServer((req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/card/scans') {
         var card = readJsonFile(CARD_FILE, null);
         if (!card) {
-            sendJson(res, 200, { ok: true, total: 0, scans: [] });
+            sendJson(res, 200, { ok: true, total: 0, scans: [], scanCount: 0, shares: 0, bookings: 0, callbacks: 0 });
             return;
         }
         var allScans = readJsonFile(SCANS_FILE, []);
         var myScans = allScans.filter(function (s) { return s.cardId === card.id; });
         var shareCount = myScans.filter(function (s) { return s.type === 'share'; }).length;
+        var scanCount = myScans.filter(function (s) { return !s.type || (s.type !== 'share' && s.type !== 'booking' && s.type !== 'contact'); }).length;
+        var bookingCount = myScans.filter(function (s) { return s.type === 'booking'; }).length;
+        var callbackCount = myScans.filter(function (s) { return s.type === 'contact'; }).length;
         sendJson(res, 200, {
             ok: true,
             total: myScans.length,
             shares: shareCount,
-            scans: myScans.slice(-50).reverse()
+            scans: myScans.slice(-50).reverse(),
+            scanCount: scanCount,
+            bookings: bookingCount,
+            callbacks: callbackCount
         });
         return;
     }
