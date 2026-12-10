@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT || 4000);
 const DATA_DIR = process.env.DATA_DIR || '/data/uploads';
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!process.env.VERCEL) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const TYPES = {
     '.jpg': 'image/jpeg',
@@ -247,6 +247,13 @@ const ASSIST_PROMPT = [
 ].join(' ');
 
 function readJsonBody(req, limit) {
+    if (req.body !== undefined) {
+        try {
+            const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8')
+                : typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+            return Promise.resolve(Buffer.byteLength(raw) <= limit ? JSON.parse(raw) : null);
+        } catch { return Promise.resolve(null); }
+    }
     return new Promise((resolve) => {
         let size = 0;
         const chunks = [];
@@ -607,7 +614,7 @@ function serveFile(res, fileName) {
     });
 }
 
-const server = http.createServer((req, res) => {
+function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
@@ -1197,10 +1204,13 @@ const server = http.createServer((req, res) => {
     }
 
     sendJson(res, 404, { error: 'not found' });
-});
+}
 
 // Says which Regrid token this process picked up, so a replaced token is verifiable
 // from the logs (fingerprint + expiry + sandbox flag, never the token itself).
 regridLog('info', 'token loaded', REGRID_TOKEN_INFO);
 
-server.listen(PORT, '0.0.0.0', () => console.log('uploads api listening on ' + PORT));
+module.exports = { handler, analyzeBill };
+if (require.main === module) {
+    http.createServer(handler).listen(PORT, '0.0.0.0', () => console.log('uploads api listening on ' + PORT));
+}

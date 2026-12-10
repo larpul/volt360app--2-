@@ -10,6 +10,14 @@
       "destination": "/api/card-api?route=:path*"
     },
     {
+      "source": "/api/:path*",
+      "destination": "/api/backend?path=/api/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "/api/backend?path=/uploads/:path*"
+    },
+    {
       "source": "/card/:id",
       "destination": "/card.html"
     },

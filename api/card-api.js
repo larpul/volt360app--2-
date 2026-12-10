@@ -129,7 +129,7 @@ module.exports = async function handler(req, res) {
             const totals = await db()`SELECT count(*)::int AS total,count(*) FILTER(WHERE type='share')::int AS shares FROM volt360_card_events WHERE scope=${scope} AND card_id=${own.id}`;
             return json(res, 200, {ok:true,...totals[0],scans});
         }
-        const match = /^(public|scan|share|contact)\/(card_[a-f0-9]{32})$/.exec(route);
+        const match = /^(public|scan|share|contact|book)\/(card_[a-f0-9]{32})$/.exec(route);
         if (match) {
             const [, action, id] = match;
             if (req.method !== (action === 'public' ? 'GET' : 'POST')) return json(res,405,{ok:false,message:'Method not allowed.'});
@@ -138,9 +138,12 @@ module.exports = async function handler(req, res) {
             if (action === 'public') return json(res,200,{ok:true,...card.data});
             const input = await body(req);
             if (action === 'contact' && !text(input.phone,40)) return json(res,400,{ok:false,message:'Enter a phone number.'});
+            if (action === 'book' && (!text(input.date,60) || !text(input.time,40) || !text(input.name,120))) return json(res,400,{ok:false,message:'Enter a name, date and time.'});
             if (await limited(req,id)) return json(res,429,{ok:false,message:'Too many requests. Try again in a minute.'});
             const event = {
                 name:text(input.name,120),phone:text(input.phone,40),address:text(input.address),
+                date:action === 'book' ? text(input.date,60) : '',time:action === 'book' ? text(input.time,40) : '',
+                email:action === 'book' ? text(input.email,200) : '',
                 method:text(input.method,40),ua:text(req.headers['user-agent']),
                 location:[req.headers['x-vercel-ip-city'],req.headers['x-vercel-ip-country-region'],req.headers['x-vercel-ip-country']].filter(Boolean).map(v=>text(v,100)).join(', ')
             };

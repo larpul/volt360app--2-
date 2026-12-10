@@ -326,3 +326,41 @@ services/configuration. The API returns JSON errors for unsupported card routes
 rather than falsely confirming those operations. Run `npm ci` for dependencies
 and `node --check api/card-api.js` for syntax; exercise save -> public card ->
 callback -> activity -> CSV in a deployment with DATABASE_URL to verify runtime.
+
+## Vercel repository-backend adapter
+
+`api/backend.js` now handles non-card `/api/*` and `/uploads/*` paths before
+SPA fallback. It imports the stateless handlers and bill analyzer from the
+existing Docker server; importing that module must not create directories or
+start a listener on Vercel. Direct `node server/uploads-server.js` still runs
+the original Docker service.
+
+`server/backend-store.js` uses the existing Neon `DATABASE_URL` for durable
+knocks, notifications and small uploads; no Docker disk or `/tmp` persistence
+is used. Its tables and quotas are separate from the existing card tables,
+with the same preview/production namespace separation. The health endpoint
+initializes/verifies the database and answers JSON, including a JSON 503 on
+failure. Run `node --test tests/*.test.js` for focused checks.
+
+Important deployment boundaries:
+
+- This does not add real account authentication. The compiled SPA's sign-in
+  is a demo. Knocks and activity are isolated to the existing HttpOnly browser
+  owner cookie, rather than exposing a shared team's records publicly. Clearing
+  cookies loses access; cross-device/team sharing requires verified team auth.
+- Uploaded card images are public to anyone with their random URL so a shared
+  card can display its photo. PDFs and bill-analysis uploads (including bill
+  images) are owner-only. Uploads are limited to 3 MiB per file and about 24 MiB
+  of binary content per browser. Larger storage needs a dedicated object store.
+- Gemini chat/bill reading, Google Solar and Regrid reuse their existing
+  optional environment variables. Without keys they report not configured.
+  Requests have network-based limits; paid-service requests are capped at five
+  per minute. These limits are abuse mitigation, not team authorization.
+- Calendar reads, SMS sending, outbound activity email, and Google Sheets links
+  are deliberately not exposed by the public Vercel adapter without real team
+  authentication. The Docker service's integrations remain unchanged.
+- Public card booking requests now persist as owner-scoped card activity via
+  `/api/card/book/:id`; they do not create a Calendar event or send confirmation
+  email. This is a booking request, not confirmation of an available slot.
+- The adapter does not migrate historical files or JSON records out of a Docker
+  volume, or sync the frontend's local-only CRM prospect store to Postgres.
