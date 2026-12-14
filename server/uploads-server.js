@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT || 4000);
 const DATA_DIR = process.env.DATA_DIR || '/data/uploads';
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!process.env.VERCEL) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const TYPES = {
     '.jpg': 'image/jpeg',
@@ -71,6 +71,7 @@ const sheets = require('./google-sheets');
 const calendar = require('./google-calendar');
 const email = require('./email');
 const notifications = require('./notifications');
+const sms = require('./sms');
 
 function readJsonFile(filePath, fallback) {
     try { return JSON.parse(fs.readFileSync(filePath, 'utf8')); }
@@ -366,6 +367,13 @@ const ASSIST_PROMPT = [
 ].join(' ');
 
 function readJsonBody(req, limit) {
+    if (req.body !== undefined) {
+        try {
+            const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8')
+                : typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+            return Promise.resolve(Buffer.byteLength(raw) <= limit ? JSON.parse(raw) : null);
+        } catch { return Promise.resolve(null); }
+    }
     return new Promise((resolve) => {
         let size = 0;
         const chunks = [];
@@ -726,7 +734,7 @@ function serveFile(res, fileName) {
     });
 }
 
-const server = http.createServer((req, res) => {
+function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
@@ -1315,11 +1323,64 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    // ---- Mass texting (Referrals page) ----
+    // Whether the app can send texts itself, or the page should hand the message
+    // to the phone's own Messages app.
+    if (req.method === 'GET' && url.pathname === '/api/sms/status') {
+        sendJson(res, 200, { configured: sms.isConfigured() });
+        return;
+    }
+    // One text to every selected customer and referral. Answers per recipient so
+    // the page can report who went through and who did not.
+    if (req.method === 'POST' && url.pathname === '/api/sms/send') {
+        readJsonBody(req, 128 * 1024).then(function (body) {
+            if (!sms.isConfigured()) {
+                sendJson(res, 200, {
+                    ok: false,
+                    configured: false,
+                    code: 'not_configured',
+                    message: 'Texting isn\'t connected yet - add your Twilio credentials to send from the app.'
+                });
+                return;
+            }
+            var message = String((body && body.message) || '').trim();
+            var recipients = body && Array.isArray(body.recipients) ? body.recipients : [];
+            if (!message) {
+                sendJson(res, 400, { ok: false, configured: true, message: 'A message is required.' });
+                return;
+            }
+            if (!recipients.length) {
+                sendJson(res, 400, { ok: false, configured: true, message: 'Pick at least one customer to text.' });
+                return;
+            }
+            sms.sendMass(message, recipients)
+                .then(function (payload) {
+                    // Record the blast in the activity bell (no second email for it).
+                    notifications.add('sms_blast', 'Mass text sent',
+                        payload.sent + ' of ' + payload.total + ' texts sent to customers.',
+                        { sent: payload.sent, failed: payload.failed },
+                        { email: false });
+                    sendJson(res, 200, payload);
+                })
+                .catch(function (error) {
+                    sendJson(res, 500, {
+                        ok: false,
+                        configured: true,
+                        message: String((error && error.message) || error)
+                    });
+                });
+        });
+        return;
+    }
+
     sendJson(res, 404, { error: 'not found' });
-});
+}
 
 // Says which Regrid token this process picked up, so a replaced token is verifiable
 // from the logs (fingerprint + expiry + sandbox flag, never the token itself).
 regridLog('info', 'token loaded', REGRID_TOKEN_INFO);
 
-server.listen(PORT, '0.0.0.0', () => console.log('uploads api listening on ' + PORT));
+module.exports = { handler, analyzeBill };
+if (require.main === module) {
+    http.createServer(handler).listen(PORT, '0.0.0.0', () => console.log('uploads api listening on ' + PORT));
+}
