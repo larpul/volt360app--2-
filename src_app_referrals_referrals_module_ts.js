@@ -308,8 +308,8 @@ const template = `<ion-header>
                 <h3>Top agents by referrals</h3>
                 <ion-icon class="zmdi zmdi-trending-up"></ion-icon>
             </div>
-            <div class="agent_chart" *ngIf="topAgents().length">
-                <div class="agent_bar_row" *ngFor="let a of topAgents(); let i = index">
+            <div class="agent_chart" *ngIf="topAgentsList.length">
+                <div class="agent_bar_row" *ngFor="let a of topAgentsList; let i = index">
                     <div class="agent_bar_label">
                         <span class="agent_rank" [class.rank-1]="i === 0">{{ i + 1 }}</span>
                         <span class="agent_name">{{ a.name }}</span>
@@ -320,7 +320,7 @@ const template = `<ion-header>
                     </div>
                 </div>
             </div>
-            <p class="ref_stats_note" *ngIf="!topAgents().length">No referral data yet — add referrals to see the leaderboard.</p>
+            <p class="ref_stats_note" *ngIf="!topAgentsList.length">No referral data yet — add referrals to see the leaderboard.</p>
         </div>
 
         <div class="list_head d-flex">
@@ -1211,11 +1211,23 @@ let ReferralsPage = class ReferralsPage {
         this.cardLoading = true;
         this.incomingToken = '';
         this.incomingTokenName = '';
+        this.topAgentsList = [];
+        this.topAgentMax = 1;
     }
     ngOnInit() {
         this.customers = loadCustomers();
+        this.refreshTopAgents();
         this.loadCardStats();
         this.detectToken();
+    }
+    refreshTopAgents() {
+        const list = this.customers
+            .map(c => ({ name: c.name, count: (c.referrals || []).length }))
+            .filter(a => a.count > 0)
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 3);
+        this.topAgentsList = list;
+        this.topAgentMax = list.length ? Math.max.apply(null, list.map(x => x.count)) : 1;
     }
     detectToken() {
         var self = this;
@@ -1357,16 +1369,8 @@ let ReferralsPage = class ReferralsPage {
         }
         return (MONTHS[parseInt(parts[1], 10) - 1] || '') + ' ' + parseInt(parts[2], 10);
     }
-    topAgents() {
-        return this.customers
-            .map(c => ({ name: c.name, count: c.referrals.length }))
-            .filter(a => a.count > 0)
-            .sort((a, b) => b.count - a.count)
-            .slice(0, 3);
-    }
     agentBarPct(a) {
-        const max = Math.max.apply(null, this.topAgents().map(x => x.count).concat([1]));
-        return max ? Math.round(a.count / max * 100) : 0;
+        return this.topAgentMax ? Math.round(a.count / this.topAgentMax * 100) : 0;
     }
     agentBarColor(index) {
         const colors = ['#FF7110', '#3b7ddd', '#4b8b2a'];
@@ -1523,6 +1527,7 @@ let ReferralsPage = class ReferralsPage {
             this.notice = name + ' added to ' + (target ? target.name : 'the customer') + '.';
         }
         saveCustomers(this.customers);
+        this.refreshTopAgents();
         this.addOpen = false;
         this.formError = '';
     }
