@@ -103,9 +103,14 @@ async function googleJson(url, ms, body) {
 
 // Google's roof data: usable roof area, how many panels fit, and how much sun it gets.
 async function solarRoofData(lat, lng) {
+    // additionalInsights=DETECTED_ARRAYS asks Google's Solar API to report whether solar
+    // panels are already installed on this roof — the "Detected Arrays" feature. The
+    // detectionStatus tells us directly (ARRAYS_DETECTED / NO_ARRAYS_DETECTED / DATA_UNAVAILABLE),
+    // so the scan page can flag houses with solar from the roof data itself.
     const url = 'https://solar.googleapis.com/v1/buildingInsights:findClosest'
         + '?location.latitude=' + lat + '&location.longitude=' + lng
-        + '&requiredQuality=HIGH&key=' + encodeURIComponent(SOLAR_API_KEY);
+        + '&requiredQuality=HIGH&additionalInsights=DETECTED_ARRAYS'
+        + '&key=' + encodeURIComponent(SOLAR_API_KEY);
     const result = await googleJson(url, 20000);
     if (result.status === 404) {
         return { available: false, reason: 'Google has no roof data for this address.' };
@@ -129,8 +134,25 @@ async function solarRoofData(lat, lng) {
         lng: Math.round(panel.center.longitude * 1000000) / 1000000,
         portrait: panel.orientation === 'PORTRAIT'
     }));
+    // Google's Detected Arrays: the roof-data signal for existing solar. detectionStatus is
+    // DETECTION_STATUS_ARRAYS_DETECTED, DETECTION_STATUS_NO_ARRAYS_DETECTED or
+    // DETECTION_STATUS_DATA_UNAVAILABLE. arrays holds the panel polygons when detected.
+    const detected = result.body.detectedArrays || null;
+    let detectionStatus = null;
+    let arrayCount = 0;
+    let captureDate = null;
+    if (detected) {
+        detectionStatus = detected.detectionStatus || null;
+        arrayCount = Array.isArray(detected.arrays) ? detected.arrays.length : 0;
+        if (detected.latestCaptureDate) {
+            captureDate = (detected.latestCaptureDate.year || '')
+                + '-' + String(detected.latestCaptureDate.month || '').padStart(2, '0')
+                + '-' + String(detected.latestCaptureDate.day || '').padStart(2, '0');
+        }
+    }
     return {
         available: true,
+        center: result.body.center || null,
         imageryQuality: result.body.imageryQuality || null,
         roofAreaM2: roof && roof.areaMeters2 ? Math.round(roof.areaMeters2) : null,
         maxPanels: panels,
@@ -138,8 +160,83 @@ async function solarRoofData(lat, lng) {
         capacityKw: panels && watts ? Math.round(panels * watts / 100) / 10 : null,
         panels: layout,
         panelWidthMeters: typeof potential.panelWidthMeters === 'number' ? potential.panelWidthMeters : null,
-        panelHeightMeters: typeof potential.panelHeightMeters === 'number' ? potential.panelHeightMeters : null
+        panelHeightMeters: typeof potential.panelHeightMeters === 'number' ? potential.panelHeightMeters : null,
+        detectedArrays: detected ? {
+            status: detectionStatus,
+            arrayCount: arrayCount,
+            captureDate: captureDate
+        } : null
     };
+}
+
+// Scan a neighbourhood: generate a grid of probe points within a radius around a
+// centre, ask Google's Solar API for the closest building at each point, then
+// deduplicate by building centre so each unique roof appears once. Returns a
+// list of buildings with their detected-arrays verdict from Google's roof data.
+async function scanArea(lat, lng, radiusMeters) {
+    // Generate a grid of points covering the circle. Spacing is ~100m so each
+    // probe finds a different building; buildingInsights:findClosest returns the
+    // nearest roof, so a coarse grid still finds plenty of unique buildings.
+    const latDeg = radiusMeters / 111000;
+    const lngDeg = radiusMeters / (111000 * Math.cos(lat * Math.PI / 180));
+    const points = [];
+    for (let i = -1; i <= 1; i += 1 / 2) {
+        for (let j = -1; j <= 1; j += 1 / 2) {
+            const dLat = i * latDeg;
+            const dLng = j * lngDeg;
+            // Keep only points inside the circle.
+            const dist = Math.sqrt(dLat * dLat + dLng * dLng);
+            if (dist <= 1) {
+                points.push({ lat: lat + dLat, lng: lng + dLng });
+            }
+        }
+    }
+    // Fetch roof data for each probe point with limited concurrency.
+    const concurrency = 5;
+    const rawResults = [];
+    for (let i = 0; i < points.length; i += concurrency) {
+        const batch = points.slice(i, i + concurrency);
+        const batchResults = await Promise.all(batch.map(p => solarRoofData(p.lat, p.lng)));
+        rawResults.push(...batchResults);
+    }
+    // Deduplicate by building centre (rounded to ~1m).
+    const seen = new Set();
+    const buildings = [];
+    for (const r of rawResults) {
+        if (!r.available || !r.center) { continue; }
+        const key = r.center.latitude.toFixed(5) + ',' + r.center.longitude.toFixed(5);
+        if (seen.has(key)) { continue; }
+        seen.add(key);
+        const detected = r.detectedArrays;
+        let hasSolar = null;
+        let summary = '';
+        if (detected && detected.status === 'DETECTION_STATUS_ARRAYS_DETECTED') {
+            hasSolar = true;
+            summary = 'Google roof data detected ' + (detected.arrayCount || 1)
+                + ' existing solar array' + (detected.arrayCount > 1 ? 's' : '') + ' on this roof.';
+        } else if (detected && detected.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED') {
+            hasSolar = false;
+            summary = 'Google roof data confirms no solar panels are installed on this roof.';
+        } else {
+            hasSolar = null;
+            summary = 'Google has not analysed this roof for existing solar arrays yet.';
+        }
+        buildings.push({
+            lat: r.center.latitude,
+            lng: r.center.longitude,
+            hasSolar: hasSolar,
+            summary: summary,
+            roof: {
+                available: true,
+                roofAreaM2: r.roofAreaM2,
+                maxPanels: r.maxPanels,
+                sunshineHours: r.sunshineHours,
+                capacityKw: r.capacityKw,
+                detectedArrays: r.detectedArrays
+            }
+        });
+    }
+    return buildings;
 }
 
 // A top-down satellite tile of the roof, so the AI can actually look at the roof.
@@ -217,14 +314,37 @@ async function roofScan(lat, lng) {
         return scanCache.get(cacheKey);
     }
     const roof = await solarRoofData(lat, lng);
-    const ai = GEMINI_API_KEY
-        ? await aiPanelCheck(lat, lng, roof)
-        : { hasSolar: null, confidence: null, summary: 'Add an AI key so the roof can be checked for existing panels.' };
+    // Google's Detected Arrays is the primary signal: Google's roof data itself says
+    // whether panels are already up. The AI satellite check is a fallback for when
+    // the detection status is unavailable (Google hasn't analysed that roof yet).
+    let hasSolar = null;
+    let confidence = null;
+    let summary = '';
+    const detected = roof && roof.available && roof.detectedArrays ? roof.detectedArrays : null;
+    if (detected && detected.status === 'DETECTION_STATUS_ARRAYS_DETECTED') {
+        hasSolar = true;
+        confidence = 0.95;
+        summary = 'Google roof data detected ' + (detected.arrayCount || 1)
+            + ' existing solar array' + (detected.arrayCount > 1 ? 's' : '') + ' on this roof.';
+    } else if (detected && detected.status === 'DETECTION_STATUS_NO_ARRAYS_DETECTED') {
+        hasSolar = false;
+        confidence = 0.95;
+        summary = 'Google roof data confirms no solar panels are installed on this roof.';
+    } else {
+        // Detection unavailable (or roof data missing the detectedArrays field) —
+        // fall back to the AI satellite-image check.
+        const ai = GEMINI_API_KEY
+            ? await aiPanelCheck(lat, lng, roof)
+            : { hasSolar: null, confidence: null, summary: 'Add an AI key so the roof can be checked for existing panels.' };
+        hasSolar = ai.hasSolar;
+        confidence = ai.confidence;
+        summary = ai.summary;
+    }
     const payload = {
         ok: true,
-        hasSolar: ai.hasSolar,
-        confidence: ai.confidence,
-        summary: ai.summary,
+        hasSolar: hasSolar,
+        confidence: confidence,
+        summary: summary,
         roof: roof,
         aiConfigured: !!GEMINI_API_KEY,
         solarConfigured: true
@@ -642,6 +762,50 @@ function handler(req, res) {
         }
         roofScan(lat, lng)
             .then(payload => sendJson(res, 200, payload))
+            .catch(error => sendJson(res, 500, { ok: false, code: 'scan_failed', message: String((error && error.message) || error) }));
+        return;
+    }
+    // Geocode an address so the scan page can search by location.
+    if (req.method === 'GET' && url.pathname === '/api/solar/geocode') {
+        const address = (url.searchParams.get('address') || '').trim();
+        if (!address) {
+            sendJson(res, 400, { ok: false, message: 'An address is required.' });
+            return;
+        }
+        if (!SOLAR_API_KEY) {
+            sendJson(res, 200, { ok: false, message: 'Google Maps key is not set.' });
+            return;
+        }
+        const geoUrl = 'https://maps.googleapis.com/maps/api/geocode/json?address='
+            + encodeURIComponent(address) + '&key=' + encodeURIComponent(SOLAR_API_KEY);
+        googleJson(geoUrl, 15000)
+            .then(result => {
+                if (!result.ok || !result.body || result.body.status !== 'OK') {
+                    sendJson(res, 200, { ok: false, message: 'Could not find that address.' });
+                    return;
+                }
+                const loc = result.body.results[0].geometry.location;
+                sendJson(res, 200, { ok: true, lat: loc.lat, lng: loc.lng, formatted: result.body.results[0].formatted_address || '' });
+            })
+            .catch(() => sendJson(res, 200, { ok: false, message: 'Could not reach the geocode service.' }));
+        return;
+    }
+    // Area scan: find all unique buildings around a centre and check each for solar.
+    if (req.method === 'GET' && url.pathname === '/api/solar/scan-area') {
+        const lat = Number(url.searchParams.get('lat'));
+        const lng = Number(url.searchParams.get('lng'));
+        if (!isFinite(lat) || !isFinite(lng)) {
+            sendJson(res, 400, { ok: false, code: 'bad_request', message: 'lat and lng are required.' });
+            return;
+        }
+        // Radius in meters, clamped to 200–1600 (about 1/8 mile to 1 mile).
+        const radius = Math.min(Math.max(Math.round(Number(url.searchParams.get('radius')) || 400), 200), 1600);
+        if (!SOLAR_API_KEY) {
+            sendJson(res, 200, { ok: false, code: 'not_configured', message: 'Google Solar API key is not set.' });
+            return;
+        }
+        scanArea(lat, lng, radius)
+            .then(buildings => sendJson(res, 200, { ok: true, center: { lat, lng }, radius: radius, buildings: buildings }))
             .catch(error => sendJson(res, 500, { ok: false, code: 'scan_failed', message: String((error && error.message) || error) }));
         return;
     }
@@ -1109,17 +1273,23 @@ function handler(req, res) {
     if (req.method === 'GET' && url.pathname === '/api/card/scans') {
         var card = readJsonFile(CARD_FILE, null);
         if (!card) {
-            sendJson(res, 200, { ok: true, total: 0, scans: [] });
+            sendJson(res, 200, { ok: true, total: 0, scans: [], scanCount: 0, shares: 0, bookings: 0, callbacks: 0 });
             return;
         }
         var allScans = readJsonFile(SCANS_FILE, []);
         var myScans = allScans.filter(function (s) { return s.cardId === card.id; });
         var shareCount = myScans.filter(function (s) { return s.type === 'share'; }).length;
+        var scanCount = myScans.filter(function (s) { return !s.type || (s.type !== 'share' && s.type !== 'booking' && s.type !== 'contact'); }).length;
+        var bookingCount = myScans.filter(function (s) { return s.type === 'booking'; }).length;
+        var callbackCount = myScans.filter(function (s) { return s.type === 'contact'; }).length;
         sendJson(res, 200, {
             ok: true,
             total: myScans.length,
             shares: shareCount,
-            scans: myScans.slice(-50).reverse()
+            scans: myScans.slice(-50).reverse(),
+            scanCount: scanCount,
+            bookings: bookingCount,
+            callbacks: callbackCount
         });
         return;
     }

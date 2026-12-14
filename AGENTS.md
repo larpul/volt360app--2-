@@ -269,6 +269,58 @@ with the Volt360 sidebar and sign-in form.
   bell still works.
 
 
+## Solar scan page (Google Detected Arrays)
+
+The solar scan page (`src_app_solar-scan_solar-scan_module_ts.js`) scans every
+prospect on the map for existing solar panels. The backend
+`server/uploads-server.js` (`roofScan` → `solarRoofData`) now requests
+`additionalInsights=DETECTED_ARRAYS` from the Google Solar API
+`buildingInsights:findClosest` endpoint. Google's **Detected Arrays** feature
+reports `detectedArrays.detectionStatus` directly:
+`DETECTION_STATUS_ARRAYS_DETECTED` (panels found — includes array count and
+polygon GeoJSON), `DETECTION_STATUS_NO_ARRAYS_DETECTED` (no panels), or
+`DETECTION_STATUS_DATA_UNAVAILABLE` (Google hasn't analysed that roof). This is
+the **primary** `hasSolar` signal. The Gemini AI satellite-image check
+(`aiPanelCheck`) is a **fallback** used only when the detection status is
+unavailable. The scan page shows "Detected by Google roof data" or "Confirmed by
+Google roof data" next to each result.
+
+### Address search + area scan
+
+The scan page has a **search bar** where the user enters an address and picks a
+radius (1/4, 1/2, or 1 mile). Searching geocodes the address server-side
+(`/api/solar/geocode`), then scans every unique building in that radius with
+Google's roof data (`/api/solar/scan-area`). The backend `scanArea()` function
+generates a ~25-point grid within the radius, calls `solarRoofData` for each
+point (concurrency 5), and deduplicates by building centre coordinates (rounded
+to ~1m). Results are sorted with solar houses first and shown as a list with
+their detection verdict, roof stats, and a "Show on map" button that opens the
+existing satellite neighbourhood map centred on the building. Area scan results
+also appear as orange (solar) or grey markers on that map.
+
+### Project Sunroof-style solar potential analysis
+
+Each scanned house (both map houses and area-scan results) has a **Solar
+potential** button that opens an analysis sheet modelled on Google's Project
+Sunroof. The `computeAnalysis()` method in the component derives the full
+breakdown from the Google Solar API roof data already returned by the scan:
+
+- **System size** (kW) and recommended panel count from `capacityKw` / `maxPanels`
+- **Annual energy production** = systemKw × sunHours × 0.85 performance ratio
+- **System cost** at $3,500/kW installed average
+- **Federal tax credit** (30% of system cost)
+- **Net cost** after the tax credit
+- **Annual electricity savings** at $0.15/kWh
+- **20-year net savings** with 3% annual electricity rate escalation
+- **Payback period** = net cost ÷ annual savings
+- **CO₂ offset** at 0.000709 metric tons per kWh, plus a trees-planted equivalent
+
+The sheet opens via `openAnalysis(row)` for map houses and
+`openAreaAnalysis(building)` for area-scan results; both call `computeAnalysis`
+with the roof data and verdict, and close via `closeAnalysis()`. The sheet CSS
+uses `.analysis_sheet` / `.summary_grid` / `.analysis_section` / `.metric_row`
+classes scoped to the solar scan module.
+
 ## Mass texting (Referrals page)
 
 The Referrals page's **Text all** button opens a sheet that lists every customer

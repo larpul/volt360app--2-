@@ -203,6 +203,15 @@ const template = `<ion-header>
         <h2 class="ref_hero">Each customer who brings a friend to solar earns {{ moneyLabel(reward) }} per confirmed install</h2>
         <p class="ref_notice" *ngIf="notice">{{ notice }}</p>
 
+        <div class="token_banner" *ngIf="incomingToken">
+            <ion-icon class="zmdi zmdi-tag"></ion-icon>
+            <div>
+                <strong>Referred by {{ incomingTokenName }}</strong>
+                <p>Referral token: {{ incomingToken }}</p>
+            </div>
+            <button class="dark_btn small" (click)="claimReferral()">Add me</button>
+        </div>
+
         <div class="progress_card">
             <div class="progress_head d-flex">
                 <h3>Referral bonuses</h3>
@@ -276,8 +285,55 @@ const template = `<ion-header>
             </div>
         </div>
 
+        <div class="card_ref_stats">
+            <div class="ref_stats_head d-flex">
+                <h3>Referrals from business card</h3>
+                <ion-icon class="zmdi zmdi-card"></ion-icon>
+            </div>
+            <div class="ref_stats_grid d-flex">
+                <div class="ref_stat">
+                    <strong>{{ cardScans }}</strong>
+                    <span>QR scans</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardShares }}</strong>
+                    <span>Card shares</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardCallbacks }}</strong>
+                    <span>Callbacks</span>
+                </div>
+                <div class="ref_stat">
+                    <strong>{{ cardBookings }}</strong>
+                    <span>Bookings</span>
+                </div>
+            </div>
+            <p class="ref_stats_note" *ngIf="cardLoading">Loading card activity\u2026</p>
+            <p class="ref_stats_note" *ngIf="!cardLoading && !cardTotal">No card activity yet \u2014 share your QR business card to start tracking referrals.</p>
+        </div>
+
+        <div class="agent_chart_card">
+            <div class="ref_stats_head d-flex">
+                <h3>Top agents by referrals</h3>
+                <ion-icon class="zmdi zmdi-trending-up"></ion-icon>
+            </div>
+            <div class="agent_chart" *ngIf="topAgentsList.length">
+                <div class="agent_bar_row" *ngFor="let a of topAgentsList; let i = index">
+                    <div class="agent_bar_label">
+                        <span class="agent_rank" [class.rank-1]="i === 0">{{ i + 1 }}</span>
+                        <span class="agent_name">{{ a.name }}</span>
+                    </div>
+                    <div class="agent_bar_track">
+                        <div class="agent_bar_fill" [style.width.%]="agentBarPct(a)" [style.background]="agentBarColor(i)"></div>
+                        <span class="agent_bar_count">{{ a.count }}</span>
+                    </div>
+                </div>
+            </div>
+            <p class="ref_stats_note" *ngIf="!topAgentsList.length">No referral data yet — add referrals to see the leaderboard.</p>
+        </div>
+
         <div class="list_head d-flex">
-            <h3>My customers</h3>
+            <h3>Pending referrals</h3>
             <button class="text_all_btn" (click)="openText()">
                 <ion-icon class="zmdi zmdi-comment-text"></ion-icon>
                 <span>Text all</span>
@@ -312,6 +368,18 @@ const template = `<ion-header>
                         <ion-icon class="zmdi zmdi-share"></ion-icon>
                         <span>Share code</span>
                     </button>
+                    <button class="mini_btn" (click)="copyLink(cust)">
+                        <ion-icon class="zmdi zmdi-link"></ion-icon>
+                        <span>Copy link</span>
+                    </button>
+                    <button class="mini_btn" (click)="shareLink(cust)">
+                        <ion-icon class="zmdi zmdi-share"></ion-icon>
+                        <span>Share link</span>
+                    </button>
+                </div>
+                <div class="ref_token_box">
+                    <span class="ref_token_label">Referral link</span>
+                    <code class="ref_token_url" (click)="copyLink(cust)">{{ referralLink(cust) }}</code>
                 </div>
 
                 <div class="ref_row d-flex" *ngFor="let row of cust.referrals">
@@ -593,6 +661,179 @@ const styles = `.ref_content {
 .how_box p:last-child {
   margin-bottom: 0;
 }
+.card_ref_stats {
+  margin-top: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #eeeeee;
+}
+.ref_stats_head {
+  align-items: center;
+  justify-content: space-between;
+}
+.ref_stats_head h3 {
+  margin: 0;
+  color: #1a1a1a;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.ref_stats_head ion-icon {
+  color: #ff6a00;
+  font-size: 1.2rem;
+}
+.ref_stats_grid {
+  margin-top: 14px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ref_stat {
+  flex: 1 1 0;
+  min-width: 70px;
+  text-align: center;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: #f8f8f8;
+}
+.ref_stat strong {
+  display: block;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #1a1a1a;
+  line-height: 1.2;
+}
+.ref_stat span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: #8a8a8a;
+}
+.ref_stats_note {
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+  color: #9a9a9a;
+}
+.token_banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff5ed;
+  border: 1px solid #ffd9bd;
+}
+.token_banner > div {
+  flex: 1;
+}
+.token_banner ion-icon {
+  color: #ff6a00;
+  font-size: 1.3rem;
+}
+.token_banner strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #1a1a1a;
+}
+.token_banner p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #9a6a3a;
+  font-family: monospace;
+}
+.ref_token_box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f5f5f5;
+}
+.ref_token_label {
+  font-size: 0.72rem;
+  color: #9a9a9a;
+  white-space: nowrap;
+}
+.ref_token_url {
+  flex: 1;
+  font-size: 0.75rem;
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent_chart_card {
+  margin-top: 20px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #eeeeee;
+}
+.agent_chart {
+  margin-top: 16px;
+}
+.agent_bar_row {
+  margin-bottom: 14px;
+}
+.agent_bar_row:last-child {
+  margin-bottom: 0;
+}
+.agent_bar_label {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.agent_rank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #f1f1f1;
+  color: #8a8a8a;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.agent_rank.rank-1 {
+  background: #FF7110;
+  color: #ffffff;
+}
+.agent_name {
+  color: #1a1a1a;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.agent_bar_track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding-left: 32px;
+  border-radius: 8px;
+  background: #f5f5f5;
+  overflow: hidden;
+}
+.agent_bar_fill {
+  position: absolute;
+  top: 0;
+  left: 32px;
+  bottom: 0;
+  border-radius: 0 8px 8px 0;
+  transition: width 0.4s ease;
+}
+.agent_bar_count {
+  position: relative;
+  z-index: 1;
+  margin-left: 10px;
+  color: #1a1a1a;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
 .list_head {
   align-items: center;
   justify-content: space-between;
@@ -742,6 +983,11 @@ const styles = `.ref_content {
 }
 .cust_actions {
   margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mini_btn {
+  margin-right: 0;
 }
 .mini_btn {
   display: inline-flex;
@@ -917,6 +1163,13 @@ ion-toolbar ion-title {
   font-weight: 600;
   cursor: pointer;
 }
+.dark_btn.small {
+  width: auto;
+  margin-top: 0;
+  padding: 8px 16px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
 .ghost_btn {
   display: block;
   width: 100%;
@@ -1090,6 +1343,16 @@ let ReferralsPage = class ReferralsPage {
         this.newContact = '';
         this.formError = '';
         this.notice = '';
+        this.cardScans = 0;
+        this.cardShares = 0;
+        this.cardCallbacks = 0;
+        this.cardBookings = 0;
+        this.cardTotal = 0;
+        this.cardLoading = true;
+        this.incomingToken = '';
+        this.incomingTokenName = '';
+        this.topAgentsList = [];
+        this.topAgentMax = 1;
         this.textOpen = false;
         this.textRecipients = [];
         this.textMessage = '';
@@ -1099,6 +1362,60 @@ let ReferralsPage = class ReferralsPage {
     }
     ngOnInit() {
         this.customers = loadCustomers();
+        this.refreshTopAgents();
+        this.loadCardStats();
+        this.detectToken();
+    }
+    refreshTopAgents() {
+        const list = this.customers
+            .map(c => ({ name: c.name, count: (c.referrals || []).length }))
+            .filter(a => a.count > 0)
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 3);
+        this.topAgentsList = list;
+        this.topAgentMax = list.length ? Math.max.apply(null, list.map(x => x.count)) : 1;
+    }
+    detectToken() {
+        var self = this;
+        function check() {
+            var params = new URLSearchParams(window.location.search);
+            var ref = params.get('ref');
+            if (ref && ref !== self.incomingToken) {
+                self.incomingToken = ref;
+                var match = self.customers.filter(function (c) { return c.code === ref; })[0];
+                self.incomingTokenName = match ? match.name : '';
+            }
+        }
+        check();
+        setTimeout(check, 300);
+        setTimeout(check, 1000);
+    }
+    referralLink(cust) {
+        return window.location.origin + '/?ref=' + cust.code;
+    }
+    copyLink(cust) {
+        this.writeClipboard(this.referralLink(cust), cust.name + '\u2019s referral link copied.');
+    }
+    shareLink(cust) {
+        var msg = 'Go solar with Solar360! Use ' + cust.name + '\u2019s referral link: ' + this.referralLink(cust);
+        this.openShare('Share ' + cust.name + '\u2019s link', msg);
+    }
+    claimReferral() {
+        if (!this.incomingToken) { return; }
+        this.openAdd();
+        this.newCustomerId = 'new';
+        this.newCustomerName = '';
+        this.notice = 'Adding referral for token: ' + this.incomingToken;
+    }
+    loadCardStats() {
+        fetch('/api/card/scans').then(function (r) { return r.json(); }).then(function (data) {
+            this.cardScans = data.scanCount || 0;
+            this.cardShares = data.shares || 0;
+            this.cardCallbacks = data.callbacks || 0;
+            this.cardBookings = data.bookings || 0;
+            this.cardTotal = data.total || 0;
+            this.cardLoading = false;
+        }.bind(this)).catch(function () { this.cardLoading = false; }.bind(this));
     }
     customerCount() {
         return this.customers.length;
@@ -1197,6 +1514,13 @@ let ReferralsPage = class ReferralsPage {
             return iso;
         }
         return (MONTHS[parseInt(parts[1], 10) - 1] || '') + ' ' + parseInt(parts[2], 10);
+    }
+    agentBarPct(a) {
+        return this.topAgentMax ? Math.round(a.count / this.topAgentMax * 100) : 0;
+    }
+    agentBarColor(index) {
+        const colors = ['#FF7110', '#3b7ddd', '#4b8b2a'];
+        return colors[index] || '#FF7110';
     }
     filtered() {
         const query = this.search.trim().toLowerCase();
@@ -1461,6 +1785,7 @@ let ReferralsPage = class ReferralsPage {
             this.notice = name + ' added to ' + (target ? target.name : 'the customer') + '.';
         }
         saveCustomers(this.customers);
+        this.refreshTopAgents();
         this.addOpen = false;
         this.formError = '';
     }
