@@ -5,6 +5,8 @@ const path = require('node:path');
 const store = require('../server/backend-store');
 const legacy = require('../server/uploads-server');
 const voltage = require('../server/voltage-feed');
+const integration = require('../server/integration-api');
+const { postgresStore } = require('../server/integration-store');
 const MAX_UPLOAD = 3 * 1024 * 1024;
 const TYPES = {'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif','.pdf':'application/pdf'};
 function json(res, status, value) {
@@ -50,6 +52,13 @@ module.exports = async function handler(req, res) {
         if (write && (req.headers['sec-fetch-site'] === 'cross-site' ||
             (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host))) {
             return json(res,403,{ok:false,message:'Cross-site writes are not allowed.'});
+        }
+        // Called by another app's server with its own key, so it has no owner cookie either.
+        if (integration.matches(route)) {
+            const answer = await integration.handle({method:req.method,route,query:url.searchParams,headers:req.headers,store:postgresStore(store),
+                readBody:max=>body(req,max),
+                limited:async()=>{ await store.init(); return store.limit(req,'integration',120); }});
+            return json(res,answer.status,answer.body);
         }
         await store.init();
         if (route === '/api/health' && req.method === 'GET') return json(res,200,{ok:true,database:'connected'});

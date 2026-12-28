@@ -112,6 +112,18 @@ test('Vercel router preserves health, JSON and storage boundaries',async(t)=>{
         assert.deepEqual(feed.customers[0].referrals.map(row=>row.id),['ref1767000000000']);
         assert.equal(feed.counts.prospects,2);
     });
+    await t.test('integration API answers by key, without an owner cookie, and refuses browsers',async()=>{
+        const missing=await call('/api/integration/prospects');
+        assert.equal(missing.statusCode,503);
+        assert.equal(missing.cookie,undefined);
+        process.env.INTEGRATION_API_KEY='k'.repeat(40);
+        const headers={authorization:'Bearer '+'k'.repeat(40)};
+        assert.equal((await call('/api/integration/prospects')).statusCode,401);
+        assert.equal((await call('/api/integration',{headers})).json.entities.visits.actions.join(),'read');
+        assert.equal((await call('/api/integration/prospects',{method:'POST',headers:{...headers,origin:'https://other.example'},body:{}})).statusCode,403);
+        assert.equal((await call('/api/integration/prospects',{method:'POST',headers,raw:'x'})).statusCode,415);
+        delete process.env.INTEGRATION_API_KEY;
+    });
     await t.test('reject cross-site writes, malformed JSON, unknown APIs and throttled requests',async()=>{
         assert.equal((await call('/api/knocks',{method:'POST',headers:{origin:'https://other.example'},body:{rep:'bad'}})).statusCode,403);
         assert.equal((await call('/api/knocks',{method:'POST',body:'{bad'})).statusCode,400);

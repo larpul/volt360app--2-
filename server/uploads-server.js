@@ -74,6 +74,21 @@ const notifications = require('./notifications');
 const sms = require('./sms');
 const voltage = require('./voltage-feed');
 const DEVICES_FILE = path.join(path.dirname(DATA_DIR), 'devices.json');
+const integration = require('./integration-api');
+const integrationStore = require('./integration-store').fileStore(path.join(path.dirname(DATA_DIR), 'integration.json'), voltageData);
+
+// Every device's records plus the server's own, as buildExport() takes them.
+function voltageData() {
+    var synced = readJsonFile(DEVICES_FILE, {});
+    var savedCard = readJsonFile(CARD_FILE, null);
+    return {
+        devices: Object.keys(synced).map(function (id) { return Object.assign({ deviceId: id }, synced[id]); }),
+        knocks: readJsonFile(KNOCKS_FILE, []),
+        cards: savedCard ? [savedCard] : [],
+        cardActivity: readJsonFile(SCANS_FILE, []),
+        notifications: notifications.list().items
+    };
+}
 
 function readJsonFile(filePath, fallback) {
     try { return JSON.parse(fs.readFileSync(filePath, 'utf8')); }
@@ -929,15 +944,23 @@ function handler(req, res) {
     if (req.method === 'GET' && url.pathname === '/api/export') {
         var refusal = voltage.denied(req);
         if (refusal) { sendJson(res, refusal.status, refusal.body); return; }
-        var synced = readJsonFile(DEVICES_FILE, {});
-        var savedCard = readJsonFile(CARD_FILE, null);
-        sendJson(res, 200, voltage.buildExport({
-            devices: Object.keys(synced).map(function (id) { return Object.assign({ deviceId: id }, synced[id]); }),
-            knocks: readJsonFile(KNOCKS_FILE, []),
-            cards: savedCard ? [savedCard] : [],
-            cardActivity: readJsonFile(SCANS_FILE, []),
-            notifications: notifications.list().items
-        }));
+        sendJson(res, 200, voltage.buildExport(voltageData()));
+        return;
+    }
+    // ---- Integration API: another app's server reads and writes approved records ----
+    if (integration.matches(url.pathname)) {
+        integration.handle({
+            method: req.method, route: url.pathname, query: url.searchParams, headers: req.headers, store: integrationStore,
+            limited: function () { return false; },
+            readBody: function (max) {
+                if (!/application\/json/i.test(req.headers['content-type'] || '')) { return Promise.reject({ status: 415 }); }
+                if (Number(req.headers['content-length']) > max) { return Promise.reject({ status: 413 }); }
+                return readJsonBody(req, max).then(function (body) {
+                    if (!body) { throw new SyntaxError('Invalid JSON.'); }
+                    return body;
+                });
+            }
+        }).then(function (answer) { sendJson(res, answer.status, answer.body); });
         return;
     }
     // Log one knock for a rep, then answer with the refreshed leaderboard.

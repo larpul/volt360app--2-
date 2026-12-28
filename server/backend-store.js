@@ -97,4 +97,4 @@ async function exportAll() {
         cardActivity: events.map(row => ({...row.data,cardId:row.card_id,type:row.type,at:row.at}))
     };
 }
-module.exports = { db, init, owner, limit, list, save, markRead, putFile, getFile, exportAll };
+module.exports = { db, scope, init, owner, limit, list, save, markRead, putFile, getFile, exportAll };
