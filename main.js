@@ -1588,6 +1588,8 @@ const InquiryStore = {
         return snapshot;
     }
 };
+// solar360-sync.js sends these records to the server for the Voltage feed.
+window.solar360Snapshot = InquiryStore.snapshot;
 
 
 

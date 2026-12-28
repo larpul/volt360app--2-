@@ -9,10 +9,12 @@ const realStore = require(storePath);
 const records = new Map();
 const files = new Map();
 let throttled = false;
+const ofKind = kind => [...records.values()].filter(x=>x.kind===kind);
 const store = {
     init:async()=>{}, owner:realStore.owner, limit:async()=>throttled,
     list:async(owner,kind)=>[...records.values()].filter(x=>x.owner===owner&&x.kind===kind).map(x=>x.data).reverse(),
     save:async(owner,kind,id,data)=>records.set(owner+kind+id,{owner,kind,data:{...data,id}}),
+    exportAll:async()=>({devices:ofKind('device').map(x=>({...x.data,deviceId:x.owner.slice(0,12)})),knocks:ofKind('knock').map(x=>x.data),notifications:[],cards:[],cardActivity:[]}),
     markRead:async(owner)=>{for(const x of records.values()) if(x.owner===owner&&x.kind==='notification') x.data.read=true;},
     putFile:async(owner,name,mime,buffer,isPublic)=>{
         const id = 'a'.repeat(48);
@@ -74,6 +76,23 @@ test('Vercel router preserves health, JSON and storage boundaries',async(t)=>{
         assert.equal((await call('/api/chat',{method:'POST',body:{messages:[{role:'user',text:'Hello'}]}})).json.code,'not_configured');
         assert.equal((await call('/api/sms/status')).json.configured,false);
         assert.equal((await call('/api/calendar/events')).json.connected,false);
+    });
+    await t.test('Voltage feed needs its key and keeps edits and past knocks',async()=>{
+        const key='k'.repeat(32), auth={authorization:'Bearer '+key};
+        assert.equal((await call('/api/export',{headers:auth})).statusCode,503);
+        process.env.VOLTAGE_API_KEY=key;
+        assert.equal((await call('/api/export')).statusCode,401);
+        assert.equal((await call('/api/export',{headers:{authorization:'Bearer wrong'}})).statusCode,401);
+        const sync=body=>call('/api/sync',{method:'POST',headers:{cookie},body});
+        await sync({rep:'Ann',prospects:[{id:'inquiry1',status:'Renters',edited:true}],knocks:[{id:'door-1',label:'Renters'},{id:'k1'}]});
+        await sync({rep:'Ann',prospects:[{id:'inquiry1',status:'DNS',edited:false},{id:'inquiry2',status:'DNS'}],knocks:[{id:'k2'}]});
+        const r=await call('/api/export',{headers:auth});
+        delete process.env.VOLTAGE_API_KEY;
+        assert.equal(r.cookie,undefined);
+        assert.deepEqual(r.json.prospects.map(p=>p.status),['Renters','DNS']);
+        assert.equal(r.json.prospects[0].rep,'Ann');
+        assert.deepEqual(r.json.knocks.map(k=>k.id).sort(),['door-1','k1','k2']);
+        assert.equal(r.json.knocks.find(k=>k.id==='door-1').outcome,'appointment');
     });
     await t.test('reject cross-site writes, malformed JSON, unknown APIs and throttled requests',async()=>{
         assert.equal((await call('/api/knocks',{method:'POST',headers:{origin:'https://other.example'},body:{rep:'bad'}})).statusCode,403);
