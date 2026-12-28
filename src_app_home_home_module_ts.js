@@ -482,7 +482,7 @@ let HomePage = class HomePage {
                 slidesItems: []
             };
         // Publish what is on the map so the Dashboard summarises these same inquiries.
-        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+        this.publishInquiries();
     }
     ngOnInit() {
         this.loadMapsConfig();
@@ -622,6 +622,14 @@ let HomePage = class HomePage {
         } else {
             list.splice(index, 1);
         }
+        this.publishInquiries();
+    }
+    // Share what is on the map with the other pages, including each pin's concerns.
+    publishInquiries() {
+        Object.keys(this.installationNotes).forEach(id => {
+            this.installationNotes[id].concerns = this.concernsForPin(id).slice();
+        });
+        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
     }
     activeSpotPositions() {
         // Only pins that really sit on the map count, so the total tracks the visible pins.
@@ -1215,7 +1223,7 @@ let HomePage = class HomePage {
         // site visit's own coordinates and not just the house on file.
         this.captureCheckInLocation(this.selectedNote);
         // Publish straight away (not only on checkout) so the Dashboard can show the visit in progress.
-        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+        this.publishInquiries();
     }
     // Best-effort device location at check-in. A denied or unsupported browser leaves the
     // coordinates unset, and the Dashboard falls back to the house's own pin.
@@ -1230,7 +1238,7 @@ let HomePage = class HomePage {
             note.checkInLat = position.coords.latitude;
             note.checkInLng = position.coords.longitude;
             note.checkInApprox = false;
-            src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+            this.publishInquiries();
         }, () => { }, { enableHighAccuracy: true, timeout: 10000 });
     }
     checkOut() {
@@ -1263,7 +1271,7 @@ let HomePage = class HomePage {
             src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.KnockLog.setOutcome(note.knockId, knockOutcomeFor(note.status), note.status);
         }
         // Keep the Dashboard's copy of the visits in step with the map.
-        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+        this.publishInquiries();
         // ...and log it for the Site visits page. That log is the one visit record that outlives
         // a reload, so the arrival time is captured here before checkInAt is cleared.
         this.recordVisit(arrivedAt, note);
@@ -1302,7 +1310,7 @@ let HomePage = class HomePage {
         }
         note.technicianNotes = String(note.technicianNotes || '').trim();
         this.noteSaved = true;
-        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+        this.publishInquiries();
     }
     timeLabel(timestamp) {
         const date = new Date(timestamp);
@@ -1427,7 +1435,7 @@ let HomePage = class HomePage {
         // The sheet updates the status outside the edit form, so publish it right away - but not for
         // a pin that has not been saved yet, whose name and address are still blank.
         if (!this.selectedNote.isNew) {
-            src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+            this.publishInquiries();
             if (window.solar360Notify) {
                 window.solar360Notify('status_change', 'Status changed',
                     (this.selectedNote.customerName || 'Lead') + ' is now "' + status + '".',
@@ -1448,7 +1456,7 @@ let HomePage = class HomePage {
         this.noteEditing = false;
         this.noteExpanded = false;
         // Keep the Dashboard's copy of the inquiries in step with the map.
-        src_app_inquiry_store__WEBPACK_IMPORTED_MODULE_5__.InquiryStore.publish(this.addedInquiries, this.installationNotes);
+        this.publishInquiries();
         // A first save is a new lead — alert the owner.
         if (wasNew && window.solar360Notify) {
             window.solar360Notify('lead_new', 'New lead added',

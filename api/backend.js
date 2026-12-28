@@ -4,6 +4,7 @@ const { randomBytes } = require('node:crypto');
 const path = require('node:path');
 const store = require('../server/backend-store');
 const legacy = require('../server/uploads-server');
+const voltage = require('../server/voltage-feed');
 const MAX_UPLOAD = 3 * 1024 * 1024;
 const TYPES = {'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif','.pdf':'application/pdf'};
 function json(res, status, value) {
@@ -26,9 +27,9 @@ async function raw(req, max) {
     }
     return Buffer.concat(chunks);
 }
-async function body(req) {
+async function body(req, max = 128 * 1024) {
     if (!/application\/json/i.test(req.headers['content-type'] || '')) throw Object.assign(new Error('Use application/json.'),{status:415});
-    const value = JSON.parse((await raw(req, 128 * 1024)).toString() || '{}');
+    const value = JSON.parse((await raw(req, max)).toString() || '{}');
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SyntaxError('Invalid JSON.');
     return value;
 }
@@ -52,6 +53,12 @@ module.exports = async function handler(req, res) {
         }
         await store.init();
         if (route === '/api/health' && req.method === 'GET') return json(res,200,{ok:true,database:'connected'});
+        // Read by the Voltage app's server with a key, so it has no owner cookie.
+        if (route === '/api/export' && req.method === 'GET') {
+            if (await store.limit(req,'export',30)) return json(res,429,{ok:false,message:'Too many requests. Try again in a minute.'});
+            const refusal = voltage.denied(req);
+            return refusal ? json(res,refusal.status,refusal.body) : json(res,200,voltage.buildExport(await store.exportAll()));
+        }
         const owner = store.owner(req,res);
         if (await store.limit(req,write ? 'write' : 'read',write ? 30 : 180)) return json(res,429,{ok:false,message:'Too many requests. Try again in a minute.'});
         if (['/api/chat','/api/bill/analyze','/api/solar/scan','/api/regrid/parcels'].includes(route) &&
@@ -72,6 +79,11 @@ module.exports = async function handler(req, res) {
             const file = await store.putFile(owner,name,mime,buffer,route === '/api/uploads' && mime.startsWith('image/'));
             if (route === '/api/uploads') return json(res,200,file);
             return json(res,200,{file,...await legacy.analyzeBill(buffer,mime)});
+        }
+        if (route === '/api/sync' && req.method === 'POST') {
+            const input = await body(req,voltage.MAX_SYNC_BYTES);
+            await store.save(owner,'device','state',voltage.mergeDevice((await store.list(owner,'device'))[0],input));
+            return json(res,200,{ok:true});
         }
         if (route === '/api/knocks') {
             if (req.method === 'POST') {

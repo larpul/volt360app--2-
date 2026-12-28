@@ -72,6 +72,8 @@ const calendar = require('./google-calendar');
 const email = require('./email');
 const notifications = require('./notifications');
 const sms = require('./sms');
+const voltage = require('./voltage-feed');
+const DEVICES_FILE = path.join(path.dirname(DATA_DIR), 'devices.json');
 
 function readJsonFile(filePath, fallback) {
     try { return JSON.parse(fs.readFileSync(filePath, 'utf8')); }
@@ -910,6 +912,32 @@ function handler(req, res) {
     // This week's knocks per rep, ranked.
     if (req.method === 'GET' && url.pathname === '/api/knocks') {
         sendJson(res, 200, knockLeaderboard());
+        return;
+    }
+    // ---- Voltage feed: devices send their records, the Voltage app reads them all ----
+    if (req.method === 'POST' && url.pathname === '/api/sync') {
+        readJsonBody(req, voltage.MAX_SYNC_BYTES).then(function (body) {
+            var id = String((body && body.deviceId) || '');
+            if (!/^device_[a-f0-9]{24}$/.test(id)) { sendJson(res, 400, { ok: false, message: 'Invalid sync.' }); return; }
+            var devices = readJsonFile(DEVICES_FILE, {});
+            devices[id] = voltage.mergeDevice(devices[id], body);
+            writeJsonFile(DEVICES_FILE, devices);
+            sendJson(res, 200, { ok: true });
+        });
+        return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/export') {
+        var refusal = voltage.denied(req);
+        if (refusal) { sendJson(res, refusal.status, refusal.body); return; }
+        var synced = readJsonFile(DEVICES_FILE, {});
+        var savedCard = readJsonFile(CARD_FILE, null);
+        sendJson(res, 200, voltage.buildExport({
+            devices: Object.keys(synced).map(function (id) { return Object.assign({ deviceId: id }, synced[id]); }),
+            knocks: readJsonFile(KNOCKS_FILE, []),
+            cards: savedCard ? [savedCard] : [],
+            cardActivity: readJsonFile(SCANS_FILE, []),
+            notifications: notifications.list().items
+        }));
         return;
     }
     // Log one knock for a rep, then answer with the refreshed leaderboard.

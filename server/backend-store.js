@@ -79,4 +79,22 @@ async function getFile(ownerHash, id) {
     return (await db()`SELECT name,mime,content FROM volt360_backend_files
         WHERE scope=${scope} AND (owner_hash=${ownerHash} OR is_public=true) AND id=${id}`)[0];
 }
-module.exports = { db, init, owner, limit, list, save, markRead, putFile, getFile };
+// Everything the Voltage feed returns, across all browsers. Only call behind the feed's key.
+async function exportAll() {
+    const rows = await db()`SELECT owner_hash,kind,id,data FROM volt360_backend_records
+        WHERE scope=${scope} AND kind IN ('device','knock','notification') ORDER BY at DESC`;
+    const pick = kind => rows.filter(row => row.kind === kind);
+    // The card API creates its tables on first use, so they may not exist yet.
+    const exists = (await db()`SELECT to_regclass('volt360_card_events') IS NOT NULL AS ok`)[0].ok;
+    const cards = exists ? await db()`SELECT id,data FROM volt360_cards WHERE scope=${scope}` : [];
+    const events = exists ? await db()`SELECT card_id,type,at,data FROM volt360_card_events
+        WHERE scope=${scope} ORDER BY at DESC` : [];
+    return {
+        devices: pick('device').map(row => ({...row.data,deviceId:row.owner_hash.slice(0,12)})),
+        knocks: pick('knock').map(row => ({...row.data,id:row.id})),
+        notifications: pick('notification').map(row => ({...row.data,id:row.id})),
+        cards: cards.map(row => ({...row.data,id:row.id})),
+        cardActivity: events.map(row => ({...row.data,cardId:row.card_id,type:row.type,at:row.at}))
+    };
+}
+module.exports = { db, init, owner, limit, list, save, markRead, putFile, getFile, exportAll };
