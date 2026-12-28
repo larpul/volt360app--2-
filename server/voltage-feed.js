@@ -14,6 +14,18 @@ const list = value => (Array.isArray(value) ? value : [])
 const byId = items => new Map(list(items).filter(item => item.id).map(item => [String(item.id), item]));
 const digest = value => createHash('sha256').update(String(value)).digest();
 
+// The app's built-in samples: HOUSE_SAMPLES in main.js, and SEED_CUSTOMERS on the referrals page.
+// Records added by a rep always get other ids.
+const SAMPLE_HOUSE = /^(visit_)?inquiry[1-8]$/;
+const SAMPLE_CUSTOMER = /^cust[1-3]$/;
+const SAMPLE_REFERRAL = /^ref[1-3]$/;
+const notSampleHouse = item => !SAMPLE_HOUSE.test(item.id);
+
+// A sample customer stays only while it holds a referral a rep added.
+const realCustomers = customers => customers
+    .map(customer => ({ ...customer, referrals: list(customer.referrals).filter(row => !SAMPLE_REFERRAL.test(row.id)) }))
+    .filter(customer => !SAMPLE_CUSTOMER.test(customer.id) || customer.referrals.length);
+
 // Null when the request may read the feed, otherwise the answer to send.
 function denied(req) {
     const key = process.env.VOLTAGE_API_KEY || '';
@@ -50,6 +62,7 @@ function mergeDevice(previous, input) {
 }
 
 // `devices` is [{deviceId, ...mergeDevice()}]; every device record says where it came from.
+// The built-in samples are left out here, so ones already stored stay out of the feed too.
 function buildExport({ devices, knocks, cards, cardActivity, notifications }) {
     const collect = kind => devices.flatMap(device => list(device[kind])
         .map(item => ({ ...item, deviceId: device.deviceId, rep: item.rep || device.rep })));
@@ -57,11 +70,11 @@ function buildExport({ devices, knocks, cards, cardActivity, notifications }) {
     const allKnocks = byId(knocks);
     collect('knocks').forEach(knock => allKnocks.set(String(knock.id), { ...allKnocks.get(String(knock.id)), ...knock }));
     const data = {
-        prospects: collect('prospects'),
-        leads: collect('leads'),
-        visits: collect('visits'),
-        appointments: collect('appointments'),
-        customers: collect('customers'),
+        prospects: collect('prospects').filter(notSampleHouse),
+        leads: collect('leads').filter(notSampleHouse),
+        visits: collect('visits').filter(notSampleHouse),
+        appointments: collect('appointments').filter(notSampleHouse),
+        customers: realCustomers(collect('customers')),
         knocks: [...allKnocks.values()],
         cards: cards,
         cardActivity: cardActivity,

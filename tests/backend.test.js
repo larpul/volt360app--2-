@@ -84,8 +84,8 @@ test('Vercel router preserves health, JSON and storage boundaries',async(t)=>{
         assert.equal((await call('/api/export')).statusCode,401);
         assert.equal((await call('/api/export',{headers:{authorization:'Bearer wrong'}})).statusCode,401);
         const sync=body=>call('/api/sync',{method:'POST',headers:{cookie},body});
-        await sync({rep:'Ann',prospects:[{id:'inquiry1',status:'Renters',edited:true}],knocks:[{id:'door-1',label:'Renters'},{id:'k1'}]});
-        await sync({rep:'Ann',prospects:[{id:'inquiry1',status:'DNS',edited:false},{id:'inquiry2',status:'DNS'}],knocks:[{id:'k2'}]});
+        await sync({rep:'Ann',prospects:[{id:'inquiry9-a',status:'Renters',edited:true}],knocks:[{id:'door-1',label:'Renters'},{id:'k1'}]});
+        await sync({rep:'Ann',prospects:[{id:'inquiry9-a',status:'DNS',edited:false},{id:'inquiry10-a',status:'DNS'}],knocks:[{id:'k2'}]});
         const r=await call('/api/export',{headers:auth});
         delete process.env.VOLTAGE_API_KEY;
         assert.equal(r.cookie,undefined);
@@ -93,6 +93,24 @@ test('Vercel router preserves health, JSON and storage boundaries',async(t)=>{
         assert.equal(r.json.prospects[0].rep,'Ann');
         assert.deepEqual(r.json.knocks.map(k=>k.id).sort(),['door-1','k1','k2']);
         assert.equal(r.json.knocks.find(k=>k.id==='door-1').outcome,'appointment');
+    });
+    await t.test('Voltage feed leaves out the built-in samples and keeps real records',async()=>{
+        const {buildExport}=require('../server/voltage-feed');
+        const ids=(...names)=>names.map(id=>({id}));
+        const feed=buildExport({knocks:[],cards:[],cardActivity:[],notifications:[],devices:[{deviceId:'d1',rep:'Ann',
+            prospects:ids('inquiry1','inquiry8','inquiry9-a','inquiry12-a'),
+            leads:ids('inquiry3','inquiry9'),
+            visits:ids('inquiry2','inquiry10'),
+            appointments:ids('visit_inquiry1','visit_inquiry9','1767000000000'),
+            customers:[{id:'cust1',referrals:ids('ref1','ref2')},{id:'cust2',referrals:ids('ref3','ref1767000000000')},{id:'cust1767000000000',referrals:[]}]}]});
+        const kept=kind=>feed[kind].map(item=>item.id);
+        assert.deepEqual(kept('prospects'),['inquiry9-a','inquiry12-a']);
+        assert.deepEqual(kept('leads'),['inquiry9']);
+        assert.deepEqual(kept('visits'),['inquiry10']);
+        assert.deepEqual(kept('appointments'),['visit_inquiry9','1767000000000']);
+        assert.deepEqual(kept('customers'),['cust2','cust1767000000000']);
+        assert.deepEqual(feed.customers[0].referrals.map(row=>row.id),['ref1767000000000']);
+        assert.equal(feed.counts.prospects,2);
     });
     await t.test('reject cross-site writes, malformed JSON, unknown APIs and throttled requests',async()=>{
         assert.equal((await call('/api/knocks',{method:'POST',headers:{origin:'https://other.example'},body:{rep:'bad'}})).statusCode,403);
