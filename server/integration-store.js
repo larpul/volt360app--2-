@@ -9,6 +9,7 @@ const fs = require('fs');
 const OWNER = 'integration';
 const LOG = 'integration-log';
 const LOGS_KEPT = 1000;
+const LEASE_SECONDS = 120; // Longer than a sync can run, so only a crashed one is taken over.
 const kindOf = entity => 'integration-' + entity;
 
 function postgresStore({ db, scope, exportAll }) {
@@ -56,6 +57,24 @@ function postgresStore({ db, scope, exportAll }) {
             const rows = await db()`SELECT id,data FROM volt360_backend_records
                 WHERE scope=${scope} AND owner_hash=${OWNER} AND kind=${LOG} ORDER BY at DESC LIMIT ${limit}`;
             return rows.map(row => ({ ...row.data, id: row.id }));
+        },
+        // Sync bookkeeping: `kind` is 'link' (which primary record belongs to which local one) or 'state'.
+        async put(kind, id, data) {
+            await db()`INSERT INTO volt360_backend_records(scope,owner_hash,kind,id,data)
+                VALUES(${scope},${OWNER},${kindOf(kind)},${id},${JSON.stringify(data)}::jsonb)
+                ON CONFLICT(scope,owner_hash,kind,id) DO UPDATE SET data=excluded.data, at=now()`;
+        },
+        // True for one caller at a time.
+        async acquire(token) {
+            const rows = await db()`INSERT INTO volt360_backend_records(scope,owner_hash,kind,id,data)
+                VALUES(${scope},${OWNER},${kindOf('lease')},'sync',jsonb_build_object('token',${token}::text))
+                ON CONFLICT(scope,owner_hash,kind,id) DO UPDATE SET data=excluded.data, at=now()
+                WHERE volt360_backend_records.at < now() - make_interval(secs => ${LEASE_SECONDS}::int) RETURNING id`;
+            return rows.length > 0;
+        },
+        async release(token) {
+            await db()`DELETE FROM volt360_backend_records WHERE scope=${scope} AND owner_hash=${OWNER}
+                AND kind=${kindOf('lease')} AND id='sync' AND data->>'token'=${token}`;
         }
     };
 }
@@ -97,7 +116,23 @@ function fileStore(file, appData) {
             const data = read();
             write({ ...data, [LOG]: [entry, ...(data[LOG] || [])].slice(0, LOGS_KEPT) });
         },
-        logs: async limit => (read()[LOG] || []).slice(0, limit)
+        logs: async limit => (read()[LOG] || []).slice(0, limit),
+        async put(kind, id, value) {
+            const data = read();
+            const others = (data[kindOf(kind)] || []).filter(item => item.id !== id);
+            write({ ...data, [kindOf(kind)]: [{ ...value, id }, ...others] });
+        },
+        async acquire(token) {
+            const data = read();
+            const lease = data[kindOf('lease')];
+            if (lease && Date.now() - lease.at < LEASE_SECONDS * 1000) { return false; }
+            write({ ...data, [kindOf('lease')]: { token, at: Date.now() } });
+            return true;
+        },
+        async release(token) {
+            const data = read();
+            if (data[kindOf('lease')]?.token === token) { write({ ...data, [kindOf('lease')]: undefined }); }
+        }
     };
 }
 

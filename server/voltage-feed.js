@@ -89,4 +89,4 @@ function buildExport({ devices, knocks, cards, cardActivity, notifications }) {
     };
 }
 
-module.exports = { MAX_SYNC_BYTES, denied, mergeDevice, buildExport };
+module.exports = { MAX_SYNC_BYTES, SAMPLE_CUSTOMER, denied, mergeDevice, buildExport };
