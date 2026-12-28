@@ -27,6 +27,7 @@ Never put the key in a web page. The API sends no CORS headers and refuses cross
 | `POST /{entity}` | Creates a record |
 | `PATCH /{entity}/{id}` | Changes the fields sent; `null` clears an optional field. `qual` and `consultation` are replaced whole |
 | `GET /logs` | Newest changes and failures. Query: `limit` |
+| `GET /sync`, `POST /sync`, `POST /sync/test` | The sync with the primary app, see [primary-app-sync.md](primary-app-sync.md) |
 
 There is no delete.
 
@@ -57,6 +58,7 @@ Records created through the API are stored on the server and returned by this AP
 - Repeating a create with the same `externalId` and data returns the first record with `200` and `"created": false`, so retrying is safe.
 - The same `externalId` with different data answers `409 external_id_in_use`.
 - A record that matches another one answers `409 duplicate_record` with its id. Records match on: prospects, address; leads, prospect; appointments, address + date + time; customers, last 10 digits of the phone.
+- An `externalId` starting with `volt360:` answers `409 circular_record`: it marks a record this app sent out.
 
 ## Examples
 
@@ -117,7 +119,7 @@ Refused:
 | 403 | A cross-site browser write (no `code`) |
 | 404 | `not_found`, `unknown_entity` |
 | 405 | `method_not_allowed` |
-| 409 | `duplicate_record`, `external_id_in_use`, `read_only_record` |
+| 409 | `duplicate_record`, `external_id_in_use`, `read_only_record`, `circular_record` |
 | 413, 415 | `too_large` (over 32 KB), `wrong_type` (not JSON) |
 | 429 | `rate_limited` (120 requests a minute per caller on Vercel; the Docker service has no limit) |
 | 503 | `not_configured`, `unavailable` |
